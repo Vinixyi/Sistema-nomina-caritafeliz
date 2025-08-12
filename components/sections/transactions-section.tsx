@@ -1,11 +1,12 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { getEmpleados, getTransacciones, createTransaccion, deleteTransaccion, updateTransaccion } from "../../app/back/supabasefunction"
 import {
   Dialog,
   DialogContent,
@@ -18,69 +19,197 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Receipt, Plus, Search, Edit, Trash2, TrendingUp, TrendingDown, Calendar } from "lucide-react"
 
-// Mock data
-const transactions = [
-  {
-    id: "TXN-001",
-    empleadoId: 1,
-    empleadoNombre: "Juan Pérez",
-    tipo: "Ingreso",
-    concepto: "Salario Base",
-    fecha: "2024-01-15",
-    monto: 85000,
-    estado: "Procesado",
-  },
-  {
-    id: "TXN-002",
-    empleadoId: 1,
-    empleadoNombre: "Juan Pérez",
-    tipo: "Deducción",
-    concepto: "Seguro Social",
-    fecha: "2024-01-15",
-    monto: 8500,
-    estado: "Procesado",
-  },
-  {
-    id: "TXN-003",
-    empleadoId: 2,
-    empleadoNombre: "María González",
-    tipo: "Ingreso",
-    concepto: "Horas Extra",
-    fecha: "2024-01-16",
-    monto: 15000,
-    estado: "Pendiente",
-  },
-  {
-    id: "TXN-004",
-    empleadoId: 3,
-    empleadoNombre: "Carlos Rodríguez",
-    tipo: "Deducción",
-    concepto: "Préstamo Personal",
-    fecha: "2024-01-16",
-    monto: 5000,
-    estado: "Procesado",
-  },
-]
-
 export function TransactionsSection() {
+  // Mapas de conceptos (declarados una sola vez)
+  const conceptosMapTexto: Record<number, string> = {
+    1: "Salario Base",
+    2: "Horas Extra",
+    3: "Seguro Social",
+    4: "Préstamo Personal",
+  }
+
+  const conceptosMap: Record<string, number> = {
+    "Salario Base": 1,
+    "Horas Extra": 2,
+    "Seguro Social": 3,
+    "Préstamo Personal": 4,
+  }
+
+  // Estados para búsqueda y filtros
   const [searchTerm, setSearchTerm] = useState("")
   const [filterType, setFilterType] = useState("all")
+
+  // Modal crear
   const [isDialogOpen, setIsDialogOpen] = useState(false)
 
-  const filteredTransactions = transactions.filter((transaction) => {
-    const matchesSearch =
-      transaction.empleadoNombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      transaction.concepto.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      transaction.id.toLowerCase().includes(searchTerm.toLowerCase())
+  // Modal editar
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+  const [editTransaccion, setEditTransaccion] = useState<Transaccion | null>(null)
 
-    const matchesType = filterType === "all" || transaction.tipo.toLowerCase() === filterType
+  const [empleados, setEmpleados] = useState<Empleado[]>([])
+  const [transacciones, setTransacciones] = useState<Transaccion[]>([])
+
+  // Campos para nueva transacción
+  const [empleadoSeleccionado, setEmpleadoSeleccionado] = useState<string | undefined>(undefined)
+  const [tipoSeleccionado, setTipoSeleccionado] = useState("")
+  const [conceptoSeleccionado, setConceptoSeleccionado] = useState("")
+  const [monto, setMonto] = useState("")
+  const [fecha, setFecha] = useState("")
+  const [estadoSeleccionado, setEstadoSeleccionado] = useState("Activo")
+
+  // Campos para editar
+  const [editEmpleadoSeleccionado, setEditEmpleadoSeleccionado] = useState<string | undefined>(undefined)
+  const [editTipoSeleccionado, setEditTipoSeleccionado] = useState("")
+  const [editConceptoSeleccionado, setEditConceptoSeleccionado] = useState("")
+  const [editMonto, setEditMonto] = useState("")
+  const [editFecha, setEditFecha] = useState("")
+  const [editEstadoSeleccionado, setEditEstadoSeleccionado] = useState("Activo")
+
+  type Empleado = {
+    id_empleado: number
+    nombre: string
+  }
+
+  type Transaccion = {
+    id_transaccion: string
+    id_empleado: number
+    tipo: string
+    concepto: string
+    id_ingreso_deduccion: number
+    fecha: string
+    monto: number
+    estado: string
+  }
+
+  useEffect(() => {
+    async function fetchData() {
+      try {
+        const empleadosData = await getEmpleados()
+        setEmpleados(empleadosData || [])
+
+        const transaccionesData = await getTransacciones()
+        setTransacciones(transaccionesData || [])
+      } catch (error) {
+        console.error("Error cargando datos:", error)
+      }
+    }
+    fetchData()
+  }, [])
+
+  // Filtros y búsqueda
+  const filteredTransactions = transacciones.filter((transaction) => {
+    const empleado = empleados.find((e) => e.id_empleado === transaction.id_empleado)
+    const empleadoNombre = empleado ? empleado.nombre : ""
+
+    const matchesSearch =
+      empleadoNombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (transaction.concepto?.toLowerCase() ?? "").includes(searchTerm.toLowerCase()) ||
+      (transaction.id_transaccion ?? "").toLowerCase().includes(searchTerm.toLowerCase())
+
+    const matchesType = filterType === "all" || transaction.tipo.toLowerCase() === filterType.toLowerCase()
 
     return matchesSearch && matchesType
   })
 
-  const totalIngresos = transactions.filter((t) => t.tipo === "Ingreso").reduce((sum, t) => sum + t.monto, 0)
+  const totalIngresos = transacciones
+    .filter((t) => t.tipo === "Ingreso")
+    .reduce((sum, t) => sum + (t.monto || 0), 0)
 
-  const totalDeducciones = transactions.filter((t) => t.tipo === "Deducción").reduce((sum, t) => sum + t.monto, 0)
+  const totalDeducciones = transacciones
+    .filter((t) => t.tipo === "Deducción")
+    .reduce((sum, t) => sum + (t.monto || 0), 0)
+
+  // Guardar nueva transacción
+  async function handleGuardar() {
+    if (!empleadoSeleccionado || !tipoSeleccionado || !conceptoSeleccionado || !monto || !fecha) {
+      alert("Por favor completa todos los campos")
+      return
+    }
+
+    try {
+      const conceptoId = conceptosMap[conceptoSeleccionado]
+      if (!conceptoId) {
+        alert("Concepto inválido")
+        return
+      }
+
+      await createTransaccion({
+        id_empleado: Number(empleadoSeleccionado),
+        id_ingreso_deduccion: conceptoId,
+        tipo: tipoSeleccionado.charAt(0).toUpperCase() + tipoSeleccionado.slice(1),
+        fecha,
+        monto: Number(monto),
+        estado: estadoSeleccionado,
+      })
+
+      const updatedTransacciones = await getTransacciones()
+      setTransacciones(updatedTransacciones || [])
+
+      setEmpleadoSeleccionado(undefined)
+      setTipoSeleccionado("")
+      setConceptoSeleccionado("")
+      setMonto("")
+      setFecha("")
+      setEstadoSeleccionado("Activo")
+      setIsDialogOpen(false)
+    } catch (error: unknown) {
+      console.error("Error creando transacción:", error)
+    }
+  }
+
+  // Abrir modal de editar y cargar datos
+  function abrirModalEditar(transaccion: Transaccion) {
+    setEditTransaccion(transaccion)
+
+    setEditEmpleadoSeleccionado(String(transaccion.id_empleado))
+    setEditTipoSeleccionado(transaccion.tipo)
+    setEditConceptoSeleccionado(transaccion.concepto)
+    setEditMonto(String(transaccion.monto))
+    setEditFecha(transaccion.fecha)
+    setEditEstadoSeleccionado(transaccion.estado)
+
+    setIsEditDialogOpen(true)
+  }
+
+  // Guardar edición
+  async function handleGuardarEdicion() {
+    if (
+      !editEmpleadoSeleccionado ||
+      !editTipoSeleccionado ||
+      !editConceptoSeleccionado ||
+      !editMonto ||
+      !editFecha ||
+      !editTransaccion
+    ) {
+      alert("Por favor completa todos los campos")
+      return
+    }
+
+    try {
+      const conceptoId = conceptosMap[editConceptoSeleccionado]
+      if (!conceptoId) {
+        alert("Concepto inválido")
+        return
+      }
+
+      await updateTransaccion(editTransaccion.id_transaccion, {
+        id_empleado: Number(editEmpleadoSeleccionado),
+        id_ingreso_deduccion: conceptoId,
+        tipo: editTipoSeleccionado.charAt(0).toUpperCase() + editTipoSeleccionado.slice(1),
+        fecha: editFecha,
+        monto: Number(editMonto),
+        estado: editEstadoSeleccionado,
+      })
+
+      const updatedTransacciones = await getTransacciones()
+      setTransacciones(updatedTransacciones || [])
+
+      setIsEditDialogOpen(false)
+      setEditTransaccion(null)
+    } catch (error) {
+      console.error("Error actualizando transacción:", error)
+    }
+  }
 
   return (
     <div className="p-6 space-y-6">
@@ -108,53 +237,83 @@ export function TransactionsSection() {
             <div className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="empleado">Empleado</Label>
-                <Select>
+                <Select value={empleadoSeleccionado} onValueChange={setEmpleadoSeleccionado}>
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccionar empleado" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="1">Juan Pérez</SelectItem>
-                    <SelectItem value="2">María González</SelectItem>
-                    <SelectItem value="3">Carlos Rodríguez</SelectItem>
+                    {empleados.map((emp) => (
+                      <SelectItem key={emp.id_empleado} value={String(emp.id_empleado)}>
+                        {emp.nombre}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
+
               <div className="space-y-2">
                 <Label htmlFor="tipo">Tipo de Transacción</Label>
-                <Select>
+                <Select value={tipoSeleccionado} onValueChange={setTipoSeleccionado}>
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccionar tipo" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ingreso">Ingreso</SelectItem>
-                    <SelectItem value="deduccion">Deducción</SelectItem>
+                    <SelectItem value="Ingreso">Ingreso</SelectItem>
+                    <SelectItem value="Deducción">Deducción</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
+
               <div className="space-y-2">
                 <Label htmlFor="concepto">Concepto</Label>
-                <Select>
+                <Select value={conceptoSeleccionado} onValueChange={setConceptoSeleccionado}>
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccionar concepto" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="salario">Salario Base</SelectItem>
-                    <SelectItem value="horas-extra">Horas Extra</SelectItem>
-                    <SelectItem value="seguro">Seguro Social</SelectItem>
-                    <SelectItem value="prestamo">Préstamo Personal</SelectItem>
+                    <SelectItem value="Salario Base">Salario Base</SelectItem>
+                    <SelectItem value="Horas Extra">Horas Extra</SelectItem>
+                    <SelectItem value="Seguro Social">Seguro Social</SelectItem>
+                    <SelectItem value="Préstamo Personal">Préstamo Personal</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
+
               <div className="space-y-2">
                 <Label htmlFor="monto">Monto</Label>
-                <Input id="monto" type="number" placeholder="85000" />
+                <Input
+                  id="monto"
+                  type="number"
+                  placeholder="85000"
+                  value={monto}
+                  onChange={(e) => setMonto(e.target.value)}
+                />
               </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="estado">Estado</Label>
+                <Select value={estadoSeleccionado} onValueChange={setEstadoSeleccionado}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccionar estado" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Activo">Activo</SelectItem>
+                    <SelectItem value="Inactivo">Inactivo</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>                      
               <div className="space-y-2">
                 <Label htmlFor="fecha">Fecha</Label>
-                <Input id="fecha" type="date" />
+                <Input
+                  id="fecha"
+                  type="date"
+                  value={fecha}
+                  onChange={(e) => setFecha(e.target.value)}
+                />
               </div>
+
               <div className="flex space-x-2">
-                <Button className="flex-1" onClick={() => setIsDialogOpen(false)}>
+                <Button className="flex-1" onClick={handleGuardar}>
                   Guardar
                 </Button>
                 <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
@@ -230,14 +389,110 @@ export function TransactionsSection() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todos</SelectItem>
-                <SelectItem value="ingreso">Ingresos</SelectItem>
-                <SelectItem value="deducción">Deducciones</SelectItem>
+                <SelectItem value="Ingreso">Ingresos</SelectItem>
+                <SelectItem value="Deducción">Deducciones</SelectItem>
               </SelectContent>
             </Select>
           </div>
         </CardContent>
       </Card>
+       {/* Modal editar */}
+      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Editar Transacción</DialogTitle>
+            <DialogDescription>Modifica los datos de la transacción</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="editEmpleado">Empleado</Label>
+              <Select value={editEmpleadoSeleccionado} onValueChange={setEditEmpleadoSeleccionado}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Seleccionar empleado" />
+                </SelectTrigger>
+                <SelectContent>
+                  {empleados.map((emp) => (
+                    <SelectItem key={emp.id_empleado} value={String(emp.id_empleado)}>
+                      {emp.nombre}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
+            <div className="space-y-2">
+              <Label htmlFor="editTipo">Tipo de Transacción</Label>
+              <Select value={editTipoSeleccionado} onValueChange={setEditTipoSeleccionado}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Seleccionar tipo" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Ingreso">Ingreso</SelectItem>
+                  <SelectItem value="Deducción">Deducción</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="editConcepto">Concepto</Label>
+              <Select value={editConceptoSeleccionado} onValueChange={setEditConceptoSeleccionado}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Seleccionar concepto" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Salario Base">Salario Base</SelectItem>
+                  <SelectItem value="Horas Extra">Horas Extra</SelectItem>
+                  <SelectItem value="Seguro Social">Seguro Social</SelectItem>
+                  <SelectItem value="Préstamo Personal">Préstamo Personal</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="editMonto">Monto</Label>
+              <Input
+                id="editMonto"
+                type="number"
+                placeholder="85000"
+                value={editMonto}
+                onChange={(e) => setEditMonto(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="editEstado">Estado</Label>
+              <Select value={editEstadoSeleccionado} onValueChange={setEditEstadoSeleccionado}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Seleccionar estado" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Activo">Activo</SelectItem>
+                  <SelectItem value="Inactivo">Inactivo</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="editFecha">Fecha</Label>
+              <Input
+                id="editFecha"
+                type="date"
+                value={editFecha}
+                onChange={(e) => setEditFecha(e.target.value)}
+              />
+            </div>
+
+            <div className="flex space-x-2">
+              <Button className="flex-1" onClick={handleGuardarEdicion}>
+                Guardar Cambios
+              </Button>
+              <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
+                Cancelar
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
       {/* Transactions Table */}
       <Card>
         <CardHeader>
@@ -259,48 +514,72 @@ export function TransactionsSection() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredTransactions.map((transaction) => (
-                <TableRow key={transaction.id}>
-                  <TableCell className="font-mono text-sm">{transaction.id}</TableCell>
-                  <TableCell className="font-medium">{transaction.empleadoNombre}</TableCell>
-                  <TableCell>
-                    <Badge
-                      variant={transaction.tipo === "Ingreso" ? "default" : "destructive"}
-                      className={
-                        transaction.tipo === "Ingreso" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
-                      }
-                    >
-                      {transaction.tipo === "Ingreso" ? (
-                        <TrendingUp className="w-3 h-3 mr-1" />
-                      ) : (
-                        <TrendingDown className="w-3 h-3 mr-1" />
-                      )}
-                      {transaction.tipo}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>{transaction.concepto}</TableCell>
-                  <TableCell className="flex items-center space-x-1">
-                    <Calendar className="w-4 h-4 text-muted-foreground" />
-                    <span>{transaction.fecha}</span>
-                  </TableCell>
-                  <TableCell className="font-mono">${transaction.monto.toLocaleString()}</TableCell>
-                  <TableCell>
-                    <Badge variant={transaction.estado === "Procesado" ? "default" : "secondary"}>
-                      {transaction.estado}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex space-x-2">
-                      <Button size="sm" variant="outline">
-                        <Edit className="w-4 h-4" />
-                      </Button>
-                      <Button size="sm" variant="outline" className="text-red-600 hover:text-red-700 bg-transparent">
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {filteredTransactions.map((transaction) => {
+                const empleado = empleados.find((e) => e.id_empleado === transaction.id_empleado)
+                return (
+                  <TableRow key={transaction.id_transaccion}>
+                    <TableCell className="font-mono text-sm">{transaction.id_transaccion}</TableCell>
+                    <TableCell className="font-medium">{empleado ? empleado.nombre : "Desconocido"}</TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={transaction.tipo === "Ingreso" ? "default" : "destructive"}
+                        className={
+                          transaction.tipo === "Ingreso" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
+                        }
+                      >
+                        {transaction.tipo === "Ingreso" ? (
+                          <TrendingUp className="w-3 h-3 mr-1" />
+                        ) : (
+                          <TrendingDown className="w-3 h-3 mr-1" />
+                        )}
+                        {transaction.tipo}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      {conceptosMapTexto[(transaction as any).id_ingreso_deduccion] ?? "Desconocido"}
+                    </TableCell>
+                    <TableCell className="flex items-center space-x-1">
+                      <Calendar className="w-4 h-4 text-muted-foreground" />
+                      <span>{transaction.fecha}</span>
+                    </TableCell>
+                    <TableCell className="font-mono">${transaction.monto.toLocaleString()}</TableCell>
+                    <TableCell>
+                      <Badge variant={transaction.estado === "Procesado" ? "default" : "secondary"}>
+                        {transaction.estado}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex space-x-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => abrirModalEditar(transaction)}
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-red-600 hover:text-red-700 bg-transparent"
+                          onClick={async () => {
+                            if (
+                              confirm(
+                                `¿Está seguro de eliminar la transacción ${transaction.id_transaccion}?`
+                              )
+                            ) {
+                              await deleteTransaccion(transaction.id_transaccion)
+                              const updatedTransacciones = await getTransacciones()
+                              setTransacciones(updatedTransacciones || [])
+                            }
+                          }}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
         </CardContent>
