@@ -127,8 +127,9 @@ export async function createEmpleado({ cedula, nombre, id_departamento, id_puest
     .from('empleados')
     .insert([{ cedula, nombre, id_departamento, id_puesto, salario_mensual, id_nomina }])
     .select()
+    .single()  // <-- aquí agregamos .single()
   if (error) throw error
-  return data[0]
+  return data
 }
 
 export async function updateEmpleado(id, { cedula, nombre, id_departamento, id_puesto, salario_mensual, id_nomina }) {
