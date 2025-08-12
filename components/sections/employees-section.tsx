@@ -17,25 +17,37 @@ import {
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Users, Plus, Search, Edit, Trash2, Eye } from "lucide-react"
-import { getEmpleados, createEmpleado, deleteEmpleado } from "../../app/back/supabasefunction" // Importa tus funciones
+import {
+  getEmpleados,
+  createEmpleado,
+  deleteEmpleado,
+} from "../../app/back/supabasefunction" // Importa tus funciones
+import { getDepartamentos } from "../../app/back/supabasefunction" // Importa función para departamentos
 
 export function EmployeesSection() {
+  type Empleado = {
+    id_empleado: number
+    cedula: string
+    nombre: string
+    id_departamento: number
+    id_puesto: number
+    salario_mensual: number
+    id_nomina: number | null
+    departamento?: string
+    puesto?: string
+  }
+
+  type Departamento = {
+    id_departamento: number
+    nombre: string
+    ubicacion_fisica: string
+    responsable_area: string
+  }
+
+  const [empleados, setEmpleados] = useState<Empleado[]>([])
+  const [departamentos, setDepartamentos] = useState<Departamento[]>([])
   const [searchTerm, setSearchTerm] = useState("")
   const [isDialogOpen, setIsDialogOpen] = useState(false)
-  type Empleado = {
-  id_empleado: number
-  cedula: string
-  nombre: string
-  id_departamento: number
-  id_puesto: number
-  salario_mensual: number
-  id_nomina: number | null
-  departamento?: string // si lo traes con join
-  puesto?: string // si lo traes con join
-}
-
-const [empleados, setEmpleados] = useState<Empleado[]>([])
-
 
   // Formulario
   const [cedula, setCedula] = useState("")
@@ -44,14 +56,18 @@ const [empleados, setEmpleados] = useState<Empleado[]>([])
   const [idPuesto, setIdPuesto] = useState("")
   const [salario, setSalario] = useState("")
 
-  // Cargar empleados al inicio
+  // Cargar empleados y departamentos al inicio
   useEffect(() => {
     async function fetchData() {
       try {
-        const data = await getEmpleados()
-        setEmpleados(data)
+        const [empleadosData, departamentosData] = await Promise.all([
+          getEmpleados(),
+          getDepartamentos(),
+        ])
+        setEmpleados(empleadosData)
+        setDepartamentos(departamentosData)
       } catch (error) {
-        console.error("Error cargando empleados:", error)
+        console.error("Error cargando datos:", error)
       }
     }
     fetchData()
@@ -69,10 +85,10 @@ const [empleados, setEmpleados] = useState<Empleado[]>([])
       const nuevo = await createEmpleado({
         cedula,
         nombre,
-        id_departamento: idDepartamento,
-        id_puesto: idPuesto,
+        id_departamento: Number(idDepartamento),
+        id_puesto: Number(idPuesto),
         salario_mensual: Number(salario),
-        id_nomina: null, // Si no tienes aún un ID de nómina
+        id_nomina: null,
       })
       setEmpleados((prev) => [...prev, nuevo])
       setIsDialogOpen(false)
@@ -82,11 +98,15 @@ const [empleados, setEmpleados] = useState<Empleado[]>([])
       setIdPuesto("")
       setSalario("")
     } catch (error) {
-      console.error("Error guardando empleado:", error)
+      if (error instanceof Error) {
+        console.error("Error guardando empleado:", error.message)
+      } else {
+        console.error("Error guardando empleado:", error)
+      }
     }
   }
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (id: number) => {
     try {
       await deleteEmpleado(id)
       setEmpleados((prev) => prev.filter((e) => e.id_empleado !== id))
@@ -134,9 +154,11 @@ const [empleados, setEmpleados] = useState<Empleado[]>([])
                     <SelectValue placeholder="Seleccionar departamento" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="1">Desarrollo</SelectItem>
-                    <SelectItem value="2">Recursos Humanos</SelectItem>
-                    <SelectItem value="3">Finanzas</SelectItem>
+                    {departamentos.map((d) => (
+                      <SelectItem key={d.id_departamento} value={d.id_departamento.toString()}>
+                        {d.nombre}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
