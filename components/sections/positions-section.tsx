@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -17,69 +17,140 @@ import {
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Briefcase, Plus, Search, Edit, Trash2, AlertTriangle, DollarSign } from "lucide-react"
+import { getPuestos, createPuesto, updatePuesto, deletePuesto } from "../../app/back/supabasefunction" // Importa updatePuesto
 
-// Mock data
-const positions = [
-  {
-    id: 1,
-    nombre: "Desarrollador Senior",
-    nivelRiesgo: "Bajo",
-    salarioMinimo: 70000,
-    salarioMaximo: 100000,
-    empleados: 8,
-  },
-  {
-    id: 2,
-    nombre: "Gerente de Proyecto",
-    nivelRiesgo: "Medio",
-    salarioMinimo: 80000,
-    salarioMaximo: 120000,
-    empleados: 5,
-  },
-  {
-    id: 3,
-    nombre: "Contador",
-    nivelRiesgo: "Bajo",
-    salarioMinimo: 60000,
-    salarioMaximo: 85000,
-    empleados: 3,
-  },
-  {
-    id: 4,
-    nombre: "Técnico de Mantenimiento",
-    nivelRiesgo: "Alto",
-    salarioMinimo: 45000,
-    salarioMaximo: 65000,
-    empleados: 6,
-  },
-]
-
-const getRiskColor = (risk: string) => {
-  switch (risk) {
-    case "Alto":
-      return "bg-red-100 text-red-800 border-red-200"
-    case "Medio":
-      return "bg-yellow-100 text-yellow-800 border-yellow-200"
-    case "Bajo":
-      return "bg-green-100 text-green-800 border-green-200"
-    default:
-      return "bg-gray-100 text-gray-800 border-gray-200"
-  }
+type Puesto = {
+  id_puesto: number
+  nombre: string
+  nivel_riesgo: string
+  salario_minimo: number
+  salario_maximo: number
 }
 
 export function PositionsSection() {
+  const [puestos, setPuestos] = useState<Puesto[]>([])
   const [searchTerm, setSearchTerm] = useState("")
-  const [isDialogOpen, setIsDialogOpen] = useState(false)
 
-  const filteredPositions = positions.filter(
-    (position) =>
-      position.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      position.nivelRiesgo.toLowerCase().includes(searchTerm.toLowerCase()),
+  // Nuevo Puesto
+  const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const [nombre, setNombre] = useState("")
+  const [nivelRiesgo, setNivelRiesgo] = useState("")
+  const [salarioMinimo, setSalarioMinimo] = useState("")
+  const [salarioMaximo, setSalarioMaximo] = useState("")
+
+  // Editar Puesto
+  const [isEditOpen, setIsEditOpen] = useState(false)
+  const [editPuesto, setEditPuesto] = useState<Puesto | null>(null)
+  const [editNombre, setEditNombre] = useState("")
+  const [editNivelRiesgo, setEditNivelRiesgo] = useState("")
+  const [editSalarioMinimo, setEditSalarioMinimo] = useState("")
+  const [editSalarioMaximo, setEditSalarioMaximo] = useState("")
+
+  useEffect(() => {
+    async function fetchPuestos() {
+      try {
+        const data = await getPuestos()
+        setPuestos(data)
+      } catch (error) {
+        console.error("Error cargando puestos:", error)
+      }
+    }
+    fetchPuestos()
+  }, [])
+
+  const filteredPuestos = puestos.filter(
+    (puesto) =>
+      puesto.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      puesto.nivel_riesgo.toLowerCase().includes(searchTerm.toLowerCase()),
   )
+
+  // Crear nuevo puesto
+  const handleSave = async () => {
+    try {
+      if (!nombre || !nivelRiesgo || !salarioMinimo || !salarioMaximo) {
+        alert("Por favor completa todos los campos")
+        return
+      }
+      const nuevo = await createPuesto({
+        nombre,
+        nivel_riesgo: nivelRiesgo,
+        salario_minimo: Number(salarioMinimo),
+        salario_maximo: Number(salarioMaximo),
+      })
+      setPuestos((prev) => [...prev, nuevo])
+      setIsDialogOpen(false)
+      // Limpiar formulario
+      setNombre("")
+      setNivelRiesgo("")
+      setSalarioMinimo("")
+      setSalarioMaximo("")
+    } catch (error) {
+      console.error("Error guardando puesto:", error)
+      alert("Error guardando puesto, revisa la consola")
+    }
+  }
+
+  // Abrir modal edición y cargar datos
+  const handleEditOpen = (puesto: Puesto) => {
+    setEditPuesto(puesto)
+    setEditNombre(puesto.nombre)
+    setEditNivelRiesgo(puesto.nivel_riesgo)
+    setEditSalarioMinimo(puesto.salario_minimo.toString())
+    setEditSalarioMaximo(puesto.salario_maximo.toString())
+    setIsEditOpen(true)
+  }
+
+  // Guardar cambios edición
+  const handleUpdate = async () => {
+    if (!editPuesto) return
+    if (!editNombre || !editNivelRiesgo || !editSalarioMinimo || !editSalarioMaximo) {
+      alert("Completa todos los campos para actualizar")
+      return
+    }
+    try {
+      const actualizado = await updatePuesto(editPuesto.id_puesto, {
+        nombre: editNombre,
+        nivel_riesgo: editNivelRiesgo,
+        salario_minimo: Number(editSalarioMinimo),
+        salario_maximo: Number(editSalarioMaximo),
+      })
+      setPuestos((prev) =>
+        prev.map((p) => (p.id_puesto === editPuesto.id_puesto ? actualizado : p)),
+      )
+      setIsEditOpen(false)
+      setEditPuesto(null)
+    } catch (error) {
+      console.error("Error actualizando puesto:", error)
+      alert("Error actualizando puesto, revisa la consola")
+    }
+  }
+
+  const handleDelete = async (id: number) => {
+    try {
+      await deletePuesto(id)
+      setPuestos((prev) => prev.filter((p) => p.id_puesto !== id))
+    } catch (error) {
+      console.error("Error eliminando puesto:", error)
+      alert("Error eliminando puesto, revisa la consola")
+    }
+  }
+
+  const getRiskColor = (risk: string) => {
+    switch (risk.toLowerCase()) {
+      case "alto":
+        return "bg-red-100 text-red-800 border-red-200"
+      case "medio":
+        return "bg-yellow-100 text-yellow-800 border-yellow-200"
+      case "bajo":
+        return "bg-green-100 text-green-800 border-green-200"
+      default:
+        return "bg-gray-100 text-gray-800 border-gray-200"
+    }
+  }
 
   return (
     <div className="p-6 space-y-6">
-      {/* Header */}
+      {/* Header y nuevo puesto */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-foreground flex items-center space-x-2">
@@ -88,6 +159,8 @@ export function PositionsSection() {
           </h1>
           <p className="text-muted-foreground">Administra los puestos de trabajo y sus características</p>
         </div>
+
+        {/* Nuevo Puesto */}
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
             <Button className="bg-purple-600 hover:bg-purple-700">
@@ -103,11 +176,11 @@ export function PositionsSection() {
             <div className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="nombre">Nombre del Puesto</Label>
-                <Input id="nombre" placeholder="Desarrollador Senior" />
+                <Input id="nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="riesgo">Nivel de Riesgo</Label>
-                <Select>
+                <Label htmlFor="nivelRiesgo">Nivel de Riesgo</Label>
+                <Select value={nivelRiesgo} onValueChange={setNivelRiesgo}>
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccionar nivel de riesgo" />
                   </SelectTrigger>
@@ -120,16 +193,28 @@ export function PositionsSection() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="salarioMin">Salario Mínimo</Label>
-                  <Input id="salarioMin" type="number" placeholder="70000" />
+                  <Label htmlFor="salarioMinimo">Salario Mínimo</Label>
+                  <Input
+                    id="salarioMinimo"
+                    type="number"
+                    value={salarioMinimo}
+                    onChange={(e) => setSalarioMinimo(e.target.value)}
+                    placeholder="70000"
+                  />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="salarioMax">Salario Máximo</Label>
-                  <Input id="salarioMax" type="number" placeholder="100000" />
+                  <Label htmlFor="salarioMaximo">Salario Máximo</Label>
+                  <Input
+                    id="salarioMaximo"
+                    type="number"
+                    value={salarioMaximo}
+                    onChange={(e) => setSalarioMaximo(e.target.value)}
+                    placeholder="100000"
+                  />
                 </div>
               </div>
               <div className="flex space-x-2">
-                <Button className="flex-1" onClick={() => setIsDialogOpen(false)}>
+                <Button className="flex-1" onClick={handleSave}>
                   Guardar
                 </Button>
                 <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
@@ -140,6 +225,75 @@ export function PositionsSection() {
           </DialogContent>
         </Dialog>
       </div>
+
+      {/* Modal edición */}
+      <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Editar Puesto</DialogTitle>
+            <DialogDescription>Modifica los datos del puesto de trabajo</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="editNombre">Nombre del Puesto</Label>
+              <Input
+                id="editNombre"
+                value={editNombre}
+                onChange={(e) => setEditNombre(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="editNivelRiesgo">Nivel de Riesgo</Label>
+              <Select value={editNivelRiesgo} onValueChange={setEditNivelRiesgo}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Seleccionar nivel de riesgo" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="bajo">Bajo</SelectItem>
+                  <SelectItem value="medio">Medio</SelectItem>
+                  <SelectItem value="alto">Alto</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="editSalarioMinimo">Salario Mínimo</Label>
+                <Input
+                  id="editSalarioMinimo"
+                  type="number"
+                  value={editSalarioMinimo}
+                  onChange={(e) => setEditSalarioMinimo(e.target.value)}
+                  placeholder="70000"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="editSalarioMaximo">Salario Máximo</Label>
+                <Input
+                  id="editSalarioMaximo"
+                  type="number"
+                  value={editSalarioMaximo}
+                  onChange={(e) => setEditSalarioMaximo(e.target.value)}
+                  placeholder="100000"
+                />
+              </div>
+            </div>
+            <div className="flex space-x-2">
+              <Button className="flex-1" onClick={handleUpdate}>
+                Guardar Cambios
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setIsEditOpen(false)
+                  setEditPuesto(null)
+                }}
+              >
+                Cancelar
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Search */}
       <Card>
@@ -161,23 +315,22 @@ export function PositionsSection() {
 
       {/* Positions Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredPositions.map((position) => (
-          <Card key={position.id} className="hover:shadow-lg transition-shadow">
+        {filteredPuestos.map((puesto) => (
+          <Card key={puesto.id_puesto} className="hover:shadow-lg transition-shadow">
             <CardHeader>
               <CardTitle className="flex items-center justify-between">
                 <span className="flex items-center space-x-2">
                   <Briefcase className="w-5 h-5 text-purple-600" />
-                  <span>{position.nombre}</span>
+                  <span>{puesto.nombre}</span>
                 </span>
-                <Badge variant="secondary">{position.empleados} empleados</Badge>
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">Nivel de Riesgo:</span>
-                <Badge className={getRiskColor(position.nivelRiesgo)}>
+                <Badge className={getRiskColor(puesto.nivel_riesgo)}>
                   <AlertTriangle className="w-3 h-3 mr-1" />
-                  {position.nivelRiesgo}
+                  {puesto.nivel_riesgo}
                 </Badge>
               </div>
               <div className="space-y-2">
@@ -186,15 +339,25 @@ export function PositionsSection() {
                   <DollarSign className="w-4 h-4 text-green-600" />
                 </div>
                 <div className="text-sm font-mono">
-                  ${position.salarioMinimo.toLocaleString()} - ${position.salarioMaximo.toLocaleString()}
+                  ${puesto.salario_minimo.toLocaleString()} - ${puesto.salario_maximo.toLocaleString()}
                 </div>
               </div>
               <div className="flex space-x-2 pt-4">
-                <Button size="sm" variant="outline" className="flex-1 bg-transparent">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="flex-1 bg-transparent"
+                  onClick={() => handleEditOpen(puesto)}
+                >
                   <Edit className="w-4 h-4 mr-2" />
                   Editar
                 </Button>
-                <Button size="sm" variant="outline" className="text-red-600 hover:text-red-700 bg-transparent">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-red-600 hover:text-red-700 bg-transparent"
+                  onClick={() => handleDelete(puesto.id_puesto)}
+                >
                   <Trash2 className="w-4 h-4" />
                 </Button>
               </div>
@@ -207,7 +370,7 @@ export function PositionsSection() {
       <Card>
         <CardHeader>
           <CardTitle>Resumen de Puestos</CardTitle>
-          <CardDescription>{filteredPositions.length} puestos encontrados</CardDescription>
+          <CardDescription>{filteredPuestos.length} puestos encontrados</CardDescription>
         </CardHeader>
         <CardContent>
           <Table>
@@ -217,28 +380,33 @@ export function PositionsSection() {
                 <TableHead>Nivel de Riesgo</TableHead>
                 <TableHead>Salario Mínimo</TableHead>
                 <TableHead>Salario Máximo</TableHead>
-                <TableHead>Empleados</TableHead>
                 <TableHead>Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredPositions.map((position) => (
-                <TableRow key={position.id}>
-                  <TableCell className="font-medium">{position.nombre}</TableCell>
+              {filteredPuestos.map((puesto) => (
+                <TableRow key={puesto.id_puesto}>
+                  <TableCell className="font-medium">{puesto.nombre}</TableCell>
                   <TableCell>
-                    <Badge className={getRiskColor(position.nivelRiesgo)}>{position.nivelRiesgo}</Badge>
+                    <Badge className={getRiskColor(puesto.nivel_riesgo)}>{puesto.nivel_riesgo}</Badge>
                   </TableCell>
-                  <TableCell className="font-mono">${position.salarioMinimo.toLocaleString()}</TableCell>
-                  <TableCell className="font-mono">${position.salarioMaximo.toLocaleString()}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline">{position.empleados}</Badge>
-                  </TableCell>
+                  <TableCell className="font-mono">${puesto.salario_minimo.toLocaleString()}</TableCell>
+                  <TableCell className="font-mono">${puesto.salario_maximo.toLocaleString()}</TableCell>
                   <TableCell>
                     <div className="flex space-x-2">
-                      <Button size="sm" variant="outline">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleEditOpen(puesto)}
+                      >
                         <Edit className="w-4 h-4" />
                       </Button>
-                      <Button size="sm" variant="outline" className="text-red-600 hover:text-red-700 bg-transparent">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-red-600 hover:text-red-700 bg-transparent"
+                        onClick={() => handleDelete(puesto.id_puesto)}
+                      >
                         <Trash2 className="w-4 h-4" />
                       </Button>
                     </div>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -18,49 +18,127 @@ import {
 import { Label } from "@/components/ui/label"
 import { TrendingUp, Plus, Search, Edit, Trash2, CheckCircle, XCircle } from "lucide-react"
 
-// Mock data
-const incomeTypes = [
-  {
-    id: 1,
-    nombre: "Salario Base",
-    dependeSalario: true,
-    estado: "Activo",
-  },
-  {
-    id: 2,
-    nombre: "Horas Extra",
-    dependeSalario: true,
-    estado: "Activo",
-  },
-  {
-    id: 3,
-    nombre: "Bonificación",
-    dependeSalario: false,
-    estado: "Activo",
-  },
-  {
-    id: 4,
-    nombre: "Comisiones",
-    dependeSalario: false,
-    estado: "Activo",
-  },
-  {
-    id: 5,
-    nombre: "Aguinaldo",
-    dependeSalario: true,
-    estado: "Inactivo",
-  },
-]
+import {
+  getTiposIngresos,
+  createTipoIngreso,
+  updateTipoIngreso,
+  deleteTipoIngreso,
+} from "../../app/back/supabasefunction" // Ajusta ruta según estructura
 
 export function IncomeTypesSection() {
-  const [searchTerm, setSearchTerm] = useState("")
-  const [isDialogOpen, setIsDialogOpen] = useState(false)
+  type TipoIngreso = {
+    id_ingreso: number
+    nombre: string
+    depende_salario: boolean
+    estado: "Activo" | "Inactivo"
+  }
 
-  const filteredIncomeTypes = incomeTypes.filter(
-    (type) =>
-      type.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      type.estado.toLowerCase().includes(searchTerm.toLowerCase()),
+  const [tiposIngresos, setTiposIngresos] = useState<TipoIngreso[]>([])
+  const [searchTerm, setSearchTerm] = useState("")
+  const [isNewDialogOpen, setIsNewDialogOpen] = useState(false)
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+
+  // Form Nuevo
+  const [nombre, setNombre] = useState("")
+  const [dependeSalario, setDependeSalario] = useState(false)
+  const [estado, setEstado] = useState(true) // true = Activo, false = Inactivo
+
+  // Form Editar
+  const [editId, setEditId] = useState<number | null>(null)
+  const [editNombre, setEditNombre] = useState("")
+  const [editDependeSalario, setEditDependeSalario] = useState(false)
+  const [editEstado, setEditEstado] = useState(true)
+
+  // Carga inicial
+  useEffect(() => {
+    async function fetchData() {
+      try {
+        const data = await getTiposIngresos()
+        setTiposIngresos(data)
+      } catch (error) {
+        console.error("Error cargando tipos de ingresos:", error)
+      }
+    }
+    fetchData()
+  }, [])
+
+  // Filtrado
+  const filteredTipos = tiposIngresos.filter(
+    (t) =>
+      t.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      t.estado.toLowerCase().includes(searchTerm.toLowerCase())
   )
+
+  // Guardar nuevo
+  const handleCreate = async () => {
+    if (!nombre.trim()) {
+      alert("El nombre es obligatorio")
+      return
+    }
+    try {
+      const nuevo = await createTipoIngreso({
+        nombre,
+        depende_salario: dependeSalario,
+        estado: estado ? "Activo" : "Inactivo",
+      })
+      setTiposIngresos((prev) => [...prev, nuevo])
+      setIsNewDialogOpen(false)
+      setNombre("")
+      setDependeSalario(false)
+      setEstado(true)
+    } catch (error) {
+      alert("Error creando tipo de ingreso")
+      console.error(error)
+    }
+  }
+
+  // Abrir modal editar y cargar datos
+  const openEditModal = (tipo: TipoIngreso) => {
+    setEditId(tipo.id_ingreso)
+    setEditNombre(tipo.nombre)
+    setEditDependeSalario(tipo.depende_salario)
+    setEditEstado(tipo.estado === "Activo")
+    setIsEditDialogOpen(true)
+  }
+
+  // Actualizar
+  const handleUpdate = async () => {
+    if (!editId) return
+    if (!editNombre.trim()) {
+      alert("El nombre es obligatorio")
+      return
+    }
+    try {
+      const actualizado = await updateTipoIngreso(editId, {
+        nombre: editNombre,
+        depende_salario: editDependeSalario,
+        estado: editEstado ? "Activo" : "Inactivo",
+      })
+      setTiposIngresos((prev) =>
+        prev.map((t) => (t.id_ingreso === editId ? actualizado : t))
+      )
+      setIsEditDialogOpen(false)
+      setEditId(null)
+      setEditNombre("")
+      setEditDependeSalario(false)
+      setEditEstado(true)
+    } catch (error) {
+      alert("Error actualizando tipo de ingreso")
+      console.error(error)
+    }
+  }
+
+  // Eliminar
+  const handleDelete = async (id: number) => {
+    if (!confirm("¿Seguro que quieres eliminar este tipo de ingreso?")) return
+    try {
+      await deleteTipoIngreso(id)
+      setTiposIngresos((prev) => prev.filter((t) => t.id_ingreso !== id))
+    } catch (error) {
+      alert("Error eliminando tipo de ingreso")
+      console.error(error)
+    }
+  }
 
   return (
     <div className="p-6 space-y-6">
@@ -73,7 +151,9 @@ export function IncomeTypesSection() {
           </h1>
           <p className="text-muted-foreground">Gestiona los diferentes tipos de ingresos del sistema</p>
         </div>
-        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+
+        {/* Modal Nuevo Tipo de Ingreso */}
+        <Dialog open={isNewDialogOpen} onOpenChange={setIsNewDialogOpen}>
           <DialogTrigger asChild>
             <Button className="bg-green-600 hover:bg-green-700">
               <Plus className="w-4 h-4 mr-2" />
@@ -87,22 +167,80 @@ export function IncomeTypesSection() {
             </DialogHeader>
             <div className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="nombre">Nombre del Tipo de Ingreso</Label>
-                <Input id="nombre" placeholder="Salario Base" />
+                <Label htmlFor="nombreNuevo">Nombre del Tipo de Ingreso</Label>
+                <Input
+                  id="nombreNuevo"
+                  value={nombre}
+                  onChange={(e) => setNombre(e.target.value)}
+                  placeholder="Salario Base"
+                />
               </div>
               <div className="flex items-center space-x-2">
-                <Switch id="dependeSalario" />
-                <Label htmlFor="dependeSalario">Depende del Salario</Label>
+                <Switch
+                  id="dependeSalarioNuevo"
+                  checked={dependeSalario}
+                  onCheckedChange={setDependeSalario}
+                />
+                <Label htmlFor="dependeSalarioNuevo">Depende del Salario</Label>
               </div>
               <div className="flex items-center space-x-2">
-                <Switch id="estado" defaultChecked />
-                <Label htmlFor="estado">Estado Activo</Label>
+                <Switch
+                  id="estadoNuevo"
+                  checked={estado}
+                  onCheckedChange={setEstado}
+                />
+                <Label htmlFor="estadoNuevo">Estado Activo</Label>
               </div>
               <div className="flex space-x-2">
-                <Button className="flex-1" onClick={() => setIsDialogOpen(false)}>
+                <Button className="flex-1" onClick={handleCreate}>
                   Guardar
                 </Button>
-                <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
+                <Button variant="outline" onClick={() => setIsNewDialogOpen(false)}>
+                  Cancelar
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Modal Editar Tipo de Ingreso */}
+        <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Editar Tipo de Ingreso</DialogTitle>
+              <DialogDescription>Modifica la información del tipo de ingreso</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="nombreEdit">Nombre del Tipo de Ingreso</Label>
+                <Input
+                  id="nombreEdit"
+                  value={editNombre}
+                  onChange={(e) => setEditNombre(e.target.value)}
+                  placeholder="Salario Base"
+                />
+              </div>
+              <div className="flex items-center space-x-2">
+                <Switch
+                  id="dependeSalarioEdit"
+                  checked={editDependeSalario}
+                  onCheckedChange={setEditDependeSalario}
+                />
+                <Label htmlFor="dependeSalarioEdit">Depende del Salario</Label>
+              </div>
+              <div className="flex items-center space-x-2">
+                <Switch
+                  id="estadoEdit"
+                  checked={editEstado}
+                  onCheckedChange={setEditEstado}
+                />
+                <Label htmlFor="estadoEdit">Estado Activo</Label>
+              </div>
+              <div className="flex space-x-2">
+                <Button className="flex-1" onClick={handleUpdate}>
+                  Actualizar
+                </Button>
+                <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
                   Cancelar
                 </Button>
               </div>
@@ -129,42 +267,47 @@ export function IncomeTypesSection() {
         </CardContent>
       </Card>
 
-      {/* Income Types Grid */}
+      {/* Grid de tarjetas */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredIncomeTypes.map((incomeType) => (
-          <Card key={incomeType.id} className="hover:shadow-lg transition-shadow">
+        {filteredTipos.map((tipo) => (
+          <Card key={tipo.id_ingreso} className="hover:shadow-lg transition-shadow">
             <CardHeader>
               <CardTitle className="flex items-center justify-between">
                 <span className="flex items-center space-x-2">
                   <TrendingUp className="w-5 h-5 text-green-600" />
-                  <span>{incomeType.nombre}</span>
+                  <span>{tipo.nombre}</span>
                 </span>
                 <Badge
-                  variant={incomeType.estado === "Activo" ? "default" : "secondary"}
-                  className={incomeType.estado === "Activo" ? "bg-green-100 text-green-800" : ""}
+                  variant={tipo.estado === "Activo" ? "default" : "secondary"}
+                  className={tipo.estado === "Activo" ? "bg-green-100 text-green-800" : ""}
                 >
-                  {incomeType.estado === "Activo" ? (
+                  {tipo.estado === "Activo" ? (
                     <CheckCircle className="w-3 h-3 mr-1" />
                   ) : (
                     <XCircle className="w-3 h-3 mr-1" />
                   )}
-                  {incomeType.estado}
+                  {tipo.estado}
                 </Badge>
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">Depende del Salario:</span>
-                <Badge variant={incomeType.dependeSalario ? "default" : "outline"}>
-                  {incomeType.dependeSalario ? "Sí" : "No"}
+                <Badge variant={tipo.depende_salario ? "default" : "outline"}>
+                  {tipo.depende_salario ? "Sí" : "No"}
                 </Badge>
               </div>
               <div className="flex space-x-2 pt-4">
-                <Button size="sm" variant="outline" className="flex-1 bg-transparent">
+                <Button size="sm" variant="outline" className="flex-1 bg-transparent" onClick={() => openEditModal(tipo)}>
                   <Edit className="w-4 h-4 mr-2" />
                   Editar
                 </Button>
-                <Button size="sm" variant="outline" className="text-red-600 hover:text-red-700 bg-transparent">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-red-600 hover:text-red-700 bg-transparent"
+                  onClick={() => handleDelete(tipo.id_ingreso)}
+                >
                   <Trash2 className="w-4 h-4" />
                 </Button>
               </div>
@@ -173,11 +316,11 @@ export function IncomeTypesSection() {
         ))}
       </div>
 
-      {/* Summary Table */}
+      {/* Tabla resumen */}
       <Card>
         <CardHeader>
           <CardTitle>Resumen de Tipos de Ingresos</CardTitle>
-          <CardDescription>{filteredIncomeTypes.length} tipos de ingresos encontrados</CardDescription>
+          <CardDescription>{filteredTipos.length} tipos de ingresos encontrados</CardDescription>
         </CardHeader>
         <CardContent>
           <Table>
@@ -190,33 +333,38 @@ export function IncomeTypesSection() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredIncomeTypes.map((incomeType) => (
-                <TableRow key={incomeType.id}>
-                  <TableCell className="font-medium">{incomeType.nombre}</TableCell>
+              {filteredTipos.map((tipo) => (
+                <TableRow key={tipo.id_ingreso}>
+                  <TableCell className="font-medium">{tipo.nombre}</TableCell>
                   <TableCell>
-                    <Badge variant={incomeType.dependeSalario ? "default" : "outline"}>
-                      {incomeType.dependeSalario ? "Sí" : "No"}
+                    <Badge variant={tipo.depende_salario ? "default" : "outline"}>
+                      {tipo.depende_salario ? "Sí" : "No"}
                     </Badge>
                   </TableCell>
                   <TableCell>
                     <Badge
-                      variant={incomeType.estado === "Activo" ? "default" : "secondary"}
-                      className={incomeType.estado === "Activo" ? "bg-green-100 text-green-800" : ""}
+                      variant={tipo.estado === "Activo" ? "default" : "secondary"}
+                      className={tipo.estado === "Activo" ? "bg-green-100 text-green-800" : ""}
                     >
-                      {incomeType.estado === "Activo" ? (
+                      {tipo.estado === "Activo" ? (
                         <CheckCircle className="w-3 h-3 mr-1" />
                       ) : (
                         <XCircle className="w-3 h-3 mr-1" />
                       )}
-                      {incomeType.estado}
+                      {tipo.estado}
                     </Badge>
                   </TableCell>
                   <TableCell>
                     <div className="flex space-x-2">
-                      <Button size="sm" variant="outline">
+                      <Button size="sm" variant="outline" onClick={() => openEditModal(tipo)}>
                         <Edit className="w-4 h-4" />
                       </Button>
-                      <Button size="sm" variant="outline" className="text-red-600 hover:text-red-700 bg-transparent">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-red-600 hover:text-red-700 bg-transparent"
+                        onClick={() => handleDelete(tipo.id_ingreso)}
+                      >
                         <Trash2 className="w-4 h-4" />
                       </Button>
                     </div>

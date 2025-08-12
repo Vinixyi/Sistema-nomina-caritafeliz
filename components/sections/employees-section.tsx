@@ -20,9 +20,11 @@ import { Users, Plus, Search, Edit, Trash2, Eye } from "lucide-react"
 import {
   getEmpleados,
   createEmpleado,
+  updateEmpleado,
   deleteEmpleado,
-} from "../../app/back/supabasefunction" // Importa tus funciones
-import { getDepartamentos } from "../../app/back/supabasefunction" // Importa función para departamentos
+} from "../../app/back/supabasefunction"
+import { getDepartamentos } from "../../app/back/supabasefunction"
+import { getPuestos } from "../../app/back/supabasefunction"
 
 export function EmployeesSection() {
   type Empleado = {
@@ -44,28 +46,59 @@ export function EmployeesSection() {
     responsable_area: string
   }
 
+  type Puesto = {
+    id_puesto: number
+    nombre: string
+    nivel_riesgo: string
+    salario_minimo: number
+    salario_maximo: number
+  }
+
   const [empleados, setEmpleados] = useState<Empleado[]>([])
   const [departamentos, setDepartamentos] = useState<Departamento[]>([])
-  const [searchTerm, setSearchTerm] = useState("")
-  const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const [puestos, setPuestos] = useState<Puesto[]>([])
 
-  // Formulario
+  const [searchTerm, setSearchTerm] = useState("")
+  const [isDialogOpen, setIsDialogOpen] = useState(false) // para nuevo empleado
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false) // para editar empleado
+
+  // Formulario nuevo
   const [cedula, setCedula] = useState("")
   const [nombre, setNombre] = useState("")
   const [idDepartamento, setIdDepartamento] = useState("")
   const [idPuesto, setIdPuesto] = useState("")
   const [salario, setSalario] = useState("")
 
-  // Cargar empleados y departamentos al inicio
+  // Formulario editar
+  const [editId, setEditId] = useState<number | null>(null)
+  const [editCedula, setEditCedula] = useState("")
+  const [editNombre, setEditNombre] = useState("")
+  const [editIdDepartamento, setEditIdDepartamento] = useState("")
+  const [editIdPuesto, setEditIdPuesto] = useState("")
+  const [editSalario, setEditSalario] = useState("")
+
   useEffect(() => {
     async function fetchData() {
       try {
-        const [empleadosData, departamentosData] = await Promise.all([
+        const [empleadosData, departamentosData, puestosData] = await Promise.all([
           getEmpleados(),
           getDepartamentos(),
+          getPuestos(),
         ])
-        setEmpleados(empleadosData)
+
+        const enrichedEmpleados = empleadosData.map((e) => {
+          const departamento = departamentosData.find((d) => d.id_departamento === e.id_departamento)
+          const puesto = puestosData.find((p) => p.id_puesto === e.id_puesto)
+          return {
+            ...e,
+            departamento: departamento?.nombre || "",
+            puesto: puesto?.nombre || "",
+          }
+        })
+
+        setEmpleados(enrichedEmpleados)
         setDepartamentos(departamentosData)
+        setPuestos(puestosData)
       } catch (error) {
         console.error("Error cargando datos:", error)
       }
@@ -81,6 +114,10 @@ export function EmployeesSection() {
   )
 
   const handleSave = async () => {
+    if (!cedula || !nombre || !idDepartamento || !idPuesto || !salario) {
+      alert("Por favor completa todos los campos")
+      return
+    }
     try {
       const nuevo = await createEmpleado({
         cedula,
@@ -90,7 +127,19 @@ export function EmployeesSection() {
         salario_mensual: Number(salario),
         id_nomina: null,
       })
-      setEmpleados((prev) => [...prev, nuevo])
+
+      const departamento = departamentos.find((d) => d.id_departamento === nuevo.id_departamento)
+      const puesto = puestos.find((p) => p.id_puesto === nuevo.id_puesto)
+
+      setEmpleados((prev) => [
+        ...prev,
+        {
+          ...nuevo,
+          departamento: departamento?.nombre || "",
+          puesto: puesto?.nombre || "",
+        },
+      ])
+
       setIsDialogOpen(false)
       setCedula("")
       setNombre("")
@@ -98,11 +147,69 @@ export function EmployeesSection() {
       setIdPuesto("")
       setSalario("")
     } catch (error) {
-      if (error instanceof Error) {
-        console.error("Error guardando empleado:", error.message)
-      } else {
-        console.error("Error guardando empleado:", error)
-      }
+      alert("Error guardando empleado")
+      console.error(error)
+    }
+  }
+
+  // Abrir modal editar y precargar datos
+  const openEditModal = (empleado: Empleado) => {
+    setEditId(empleado.id_empleado)
+    setEditCedula(empleado.cedula)
+    setEditNombre(empleado.nombre)
+    setEditIdDepartamento(empleado.id_departamento.toString())
+    setEditIdPuesto(empleado.id_puesto.toString())
+    setEditSalario(empleado.salario_mensual.toString())
+    setIsEditDialogOpen(true)
+  }
+
+  const handleUpdate = async () => {
+    if (
+      !editId ||
+      !editCedula ||
+      !editNombre ||
+      !editIdDepartamento ||
+      !editIdPuesto ||
+      !editSalario
+    ) {
+      alert("Por favor completa todos los campos")
+      return
+    }
+    try {
+      const actualizado = await updateEmpleado(editId, {
+        cedula: editCedula,
+        nombre: editNombre,
+        id_departamento: Number(editIdDepartamento),
+        id_puesto: Number(editIdPuesto),
+        salario_mensual: Number(editSalario),
+        id_nomina: null,
+      })
+
+      const departamento = departamentos.find((d) => d.id_departamento === actualizado.id_departamento)
+      const puesto = puestos.find((p) => p.id_puesto === actualizado.id_puesto)
+
+      setEmpleados((prev) =>
+        prev.map((e) =>
+          e.id_empleado === editId
+            ? {
+                ...actualizado,
+                departamento: departamento?.nombre || "",
+                puesto: puesto?.nombre || "",
+              }
+            : e
+        )
+      )
+
+      setIsEditDialogOpen(false)
+      setEditId(null)
+      setEditCedula("")
+      setEditNombre("")
+      setEditIdDepartamento("")
+      setEditIdPuesto("")
+      setEditSalario("")
+    } catch (error) {
+      alert("Error actualizando empleado")
+      console.error(error)
     }
   }
 
@@ -111,13 +218,14 @@ export function EmployeesSection() {
       await deleteEmpleado(id)
       setEmpleados((prev) => prev.filter((e) => e.id_empleado !== id))
     } catch (error) {
-      console.error("Error eliminando empleado:", error)
+      alert("Error eliminando empleado")
+      console.error(error)
     }
   }
 
   return (
     <div className="p-6 space-y-6">
-      {/* Header */}
+      {/* Header y botón Nuevo Empleado */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-foreground flex items-center space-x-2">
@@ -126,6 +234,8 @@ export function EmployeesSection() {
           </h1>
           <p className="text-muted-foreground">Administra la información de todos los empleados</p>
         </div>
+
+        {/* Modal Nuevo Empleado */}
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
             <Button className="bg-blue-600 hover:bg-blue-700">
@@ -169,21 +279,103 @@ export function EmployeesSection() {
                     <SelectValue placeholder="Seleccionar puesto" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="1">Desarrollador Senior</SelectItem>
-                    <SelectItem value="2">Gerente</SelectItem>
-                    <SelectItem value="3">Contador</SelectItem>
+                    {puestos.map((p) => (
+                      <SelectItem key={p.id_puesto} value={p.id_puesto.toString()}>
+                        {p.nombre}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="salario">Salario Mensual</Label>
-                <Input id="salario" type="number" value={salario} onChange={(e) => setSalario(e.target.value)} />
+                <Input
+                  id="salario"
+                  type="number"
+                  value={salario}
+                  onChange={(e) => setSalario(e.target.value)}
+                />
               </div>
               <div className="flex space-x-2">
                 <Button className="flex-1" onClick={handleSave}>
                   Guardar
                 </Button>
                 <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
+                  Cancelar
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Modal Editar Empleado */}
+        <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Editar Empleado</DialogTitle>
+              <DialogDescription>Modifica la información del empleado</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="editCedula">Cédula</Label>
+                <Input
+                  id="editCedula"
+                  value={editCedula}
+                  onChange={(e) => setEditCedula(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="editNombre">Nombre Completo</Label>
+                <Input
+                  id="editNombre"
+                  value={editNombre}
+                  onChange={(e) => setEditNombre(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Departamento</Label>
+                <Select value={editIdDepartamento} onValueChange={setEditIdDepartamento}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccionar departamento" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {departamentos.map((d) => (
+                      <SelectItem key={d.id_departamento} value={d.id_departamento.toString()}>
+                        {d.nombre}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Puesto</Label>
+                <Select value={editIdPuesto} onValueChange={setEditIdPuesto}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccionar puesto" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {puestos.map((p) => (
+                      <SelectItem key={p.id_puesto} value={p.id_puesto.toString()}>
+                        {p.nombre}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="editSalario">Salario Mensual</Label>
+                <Input
+                  id="editSalario"
+                  type="number"
+                  value={editSalario}
+                  onChange={(e) => setEditSalario(e.target.value)}
+                />
+              </div>
+              <div className="flex space-x-2">
+                <Button className="flex-1" onClick={handleUpdate}>
+                  Actualizar
+                </Button>
+                <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
                   Cancelar
                 </Button>
               </div>
@@ -242,10 +434,18 @@ export function EmployeesSection() {
                   <TableCell>${employee.salario_mensual?.toLocaleString()}</TableCell>
                   <TableCell>
                     <div className="flex space-x-2">
-                      <Button size="sm" variant="outline">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => alert(`Ver detalles de ${employee.nombre}`)}
+                      >
                         <Eye className="w-4 h-4" />
                       </Button>
-                      <Button size="sm" variant="outline">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => openEditModal(employee)}
+                      >
                         <Edit className="w-4 h-4" />
                       </Button>
                       <Button
