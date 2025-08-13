@@ -6,7 +6,15 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { getEmpleados, getTransacciones, createTransaccion, deleteTransaccion, updateTransaccion } from "../../app/back/supabasefunction"
+import {
+  getEmpleados,
+  getTransacciones,
+  createTransaccion,
+  deleteTransaccion,
+  updateTransaccion,
+  getTiposIngresos,
+  getTiposDeducciones,
+} from "../../app/back/supabasefunction"
 import {
   Dialog,
   DialogContent,
@@ -19,6 +27,29 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Receipt, Plus, Search, Edit, Trash2, TrendingUp, TrendingDown, Calendar } from "lucide-react"
 
+interface Empleado {
+  id_empleado: number
+  nombre: string
+  // otros campos si tienes
+}
+
+interface Transaccion {
+  id_transaccion: number
+  id_empleado: number
+  id_ingreso_deduccion: number
+  tipo: "Ingreso" | "Deduccion"
+  fecha: string
+  monto: number
+  estado: string
+}
+
+interface Concepto {
+  id: number
+  nombre: string
+  // otros campos si tienes
+}
+
+
 export function TransactionsSection() {
   // Mapas de conceptos
   const conceptosMapTexto: Record<number, string> = {
@@ -28,14 +59,7 @@ export function TransactionsSection() {
     4: "Préstamo Personal",
   }
 
-  const conceptosMap: Record<string, number> = {
-    "Salario Base": 1,
-    "Horas Extra": 2,
-    "Seguro Social": 3,
-    "Préstamo Personal": 4,
-  }
-
-  // Estados para búsqueda y filtros
+  // Estados filtro y búsqueda
   const [searchTerm, setSearchTerm] = useState("")
   const [filterType, setFilterType] = useState("all")
 
@@ -55,33 +79,22 @@ export function TransactionsSection() {
   const [tipoSeleccionado, setTipoSeleccionado] = useState("")
   const [conceptoSeleccionado, setConceptoSeleccionado] = useState("")
   const [monto, setMonto] = useState("")
+  const [estadoSeleccionado, setEstadoSeleccionado] = useState("")
   const [fecha, setFecha] = useState("")
-  const [estadoSeleccionado, setEstadoSeleccionado] = useState("Activo")
 
   // Estados para formulario de edición
   const [editEmpleadoSeleccionado, setEditEmpleadoSeleccionado] = useState<string | undefined>(undefined)
   const [editTipoSeleccionado, setEditTipoSeleccionado] = useState("")
   const [editConceptoSeleccionado, setEditConceptoSeleccionado] = useState("")
   const [editMonto, setEditMonto] = useState("")
+  const [editEstadoSeleccionado, setEditEstadoSeleccionado] = useState("")
   const [editFecha, setEditFecha] = useState("")
-  const [editEstadoSeleccionado, setEditEstadoSeleccionado] = useState("Activo")
 
-  type Empleado = {
-    id_empleado: number
-    nombre: string
-  }
+  // Mapeo para mostrar texto de concepto por id
+  // Se actualizará según datos reales de tipos ingresos/deducciones
+  const conceptosMapTexto = {}
 
-  type Transaccion = {
-    id_transaccion: string
-    id_empleado: number
-    tipo: string
-    concepto: string
-    id_ingreso_deduccion: number
-    fecha: string
-    monto: number
-    estado: string
-  }
-
+  // Efecto para cargar empleados, transacciones y tipos ingresos/deducciones
   useEffect(() => {
     async function fetchData() {
       try {
@@ -100,30 +113,23 @@ export function TransactionsSection() {
     fetchData()
   }, [])
 
-  // Filtros y búsqueda
-  const filteredTransactions = transacciones.filter((transaction) => {
-    const empleado = empleados.find((e) => e.id_empleado === transaction.id_empleado)
-    const empleadoNombre = empleado ? empleado.nombre : ""
+  // Actualiza el concepto seleccionado y limpia cuando cambia tipo de transacción
+  useEffect(() => {
+    setConceptoSeleccionado("")
+  }, [tipoSeleccionado])
 
-    const matchesSearch =
-      empleadoNombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (transaction.concepto?.toLowerCase() ?? "").includes(searchTerm.toLowerCase()) ||
-      (transaction.id_transaccion ?? "").toLowerCase().includes(searchTerm.toLowerCase())
+  // Igual para edición
+  useEffect(() => {
+    setEditConceptoSeleccionado("")
+  }, [editTipoSeleccionado])
 
-    const matchesType = filterType === "all" || transaction.tipo.toLowerCase() === filterType.toLowerCase()
+  // Función para obtener opciones de concepto según tipo seleccionado (nuevo)
+  const opcionesConcepto = tipoSeleccionado === "Ingreso" ? tiposIngresos : tipoSeleccionado === "Deduccion" ? tiposDeducciones : []
 
-    return matchesSearch && matchesType
-  })
+  // Función para obtener opciones de concepto según tipo seleccionado (edición)
+  const opcionesConceptoEdit = editTipoSeleccionado === "Ingreso" ? tiposIngresos : editTipoSeleccionado === "Deduccion" ? tiposDeducciones : []
 
-  const totalIngresos = transacciones
-    .filter((t) => t.tipo === "Ingreso")
-    .reduce((sum, t) => sum + (t.monto || 0), 0)
-
-  const totalDeducciones = transacciones
-    .filter((t) => t.tipo === "Deducción")
-    .reduce((sum, t) => sum + (t.monto || 0), 0)
-
-  // Guardar nueva transacción
+  // Función para guardar nueva transacción
   async function handleGuardar() {
     if (isSubmitting) return
     setIsSubmitting(true)
@@ -151,8 +157,8 @@ export function TransactionsSection() {
       // Crear transacción
       const result = await createTransaccion({
         id_empleado: Number(empleadoSeleccionado),
-        id_ingreso_deduccion: conceptoId,
-        tipo: tipoSeleccionado.charAt(0).toUpperCase() + tipoSeleccionado.slice(1),
+        id_ingreso_deduccion: Number(conceptoSeleccionado),
+        tipo: tipoSeleccionado,
         fecha,
         monto: montoNum,
         estado: estadoSeleccionado,
@@ -171,6 +177,7 @@ export function TransactionsSection() {
       setTipoSeleccionado("")
       setConceptoSeleccionado("")
       setMonto("")
+      setEstadoSeleccionado("")
       setFecha("")
       setEstadoSeleccionado("Activo")
       setIsDialogOpen(false)
@@ -191,14 +198,13 @@ export function TransactionsSection() {
     setEditTransaccion(transaccion)
     setEditEmpleadoSeleccionado(String(transaccion.id_empleado))
     setEditTipoSeleccionado(transaccion.tipo)
-    setEditConceptoSeleccionado(transaccion.concepto)
+    setEditConceptoSeleccionado(String(transaccion.id_ingreso_deduccion))
     setEditMonto(String(transaccion.monto))
-    setEditFecha(transaccion.fecha)
     setEditEstadoSeleccionado(transaccion.estado)
     setIsEditDialogOpen(true)
   }
 
-  // Guardar edición
+  // Guardar cambios edición
   async function handleGuardarEdicion() {
     if (isSubmitting || !editTransaccion) return
     setIsSubmitting(true)
@@ -226,8 +232,8 @@ export function TransactionsSection() {
       // Actualizar transacción
       const result = await updateTransaccion(editTransaccion.id_transaccion, {
         id_empleado: Number(editEmpleadoSeleccionado),
-        id_ingreso_deduccion: conceptoId,
-        tipo: editTipoSeleccionado.charAt(0).toUpperCase() + editTipoSeleccionado.slice(1),
+        id_ingreso_deduccion: Number(editConceptoSeleccionado),
+        tipo: editTipoSeleccionado,
         fecha: editFecha,
         monto: montoNum,
         estado: editEstadoSeleccionado,
@@ -330,7 +336,7 @@ export function TransactionsSection() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="Ingreso">Ingreso</SelectItem>
-                    <SelectItem value="Deducción">Deducción</SelectItem>
+                    <SelectItem value="Deduccion">Deduccion</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -345,12 +351,15 @@ export function TransactionsSection() {
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccionar concepto" />
                   </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Salario Base">Salario Base</SelectItem>
-                    <SelectItem value="Horas Extra">Horas Extra</SelectItem>
-                    <SelectItem value="Seguro Social">Seguro Social</SelectItem>
-                    <SelectItem value="Préstamo Personal">Préstamo Personal</SelectItem>
-                  </SelectContent>
+<SelectContent>
+  {opcionesConcepto
+    .filter((item) => item.id !== undefined && item.id !== null)
+    .map((item) => (
+      <SelectItem key={`${tipoSeleccionado}-${item.id}`} value={String(item.id)}>
+        {item.nombre}
+      </SelectItem>
+    ))}
+</SelectContent>
                 </Select>
               </div>
 
@@ -490,7 +499,7 @@ export function TransactionsSection() {
               <SelectContent>
                 <SelectItem value="all">Todos</SelectItem>
                 <SelectItem value="Ingreso">Ingresos</SelectItem>
-                <SelectItem value="Deducción">Deducciones</SelectItem>
+                <SelectItem value="Deduccion">Deducciones</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -537,7 +546,7 @@ export function TransactionsSection() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Ingreso">Ingreso</SelectItem>
-                  <SelectItem value="Deducción">Deducción</SelectItem>
+                  <SelectItem value="Deduccion">Deduccion</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -552,12 +561,15 @@ export function TransactionsSection() {
                 <SelectTrigger>
                   <SelectValue placeholder="Seleccionar concepto" />
                 </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Salario Base">Salario Base</SelectItem>
-                  <SelectItem value="Horas Extra">Horas Extra</SelectItem>
-                  <SelectItem value="Seguro Social">Seguro Social</SelectItem>
-                  <SelectItem value="Préstamo Personal">Préstamo Personal</SelectItem>
-                </SelectContent>
+<SelectContent>
+  {opcionesConceptoEdit
+    .filter((item) => item.id !== undefined && item.id !== null)
+    .map((item) => (
+      <SelectItem key={`${editTipoSeleccionado}-${item.id}`} value={String(item.id)}>
+        {item.nombre}
+      </SelectItem>
+    ))}
+</SelectContent>
               </Select>
             </div>
 

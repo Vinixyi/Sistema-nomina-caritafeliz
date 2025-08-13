@@ -164,7 +164,7 @@ export async function createTipoIngreso({ nombre, depende_salario, estado }) {
   const { data, error } = await supabase
     .from('tipos_ingresos')
     .insert([{ nombre, depende_salario, estado }])
-    .select()
+    .select('*') 
   if (error) throw error
   return data[0]
 }
@@ -201,7 +201,7 @@ export async function createTipoDeduccion({ nombre, depende_salario, estado }) {
   const { data, error } = await supabase
     .from('tipos_deducciones')
     .insert([{ nombre, depende_salario, estado }])
-    .select()
+    .select('*') 
   if (error) throw error
   return data[0]
 }
