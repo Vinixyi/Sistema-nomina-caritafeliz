@@ -23,7 +23,7 @@ import {
   createTipoDeduccion,
   updateTipoDeduccion,
   deleteTipoDeduccion,
-} from "../../app/back/supabasefunction" // Ajusta la ruta según corresponda
+} from "../../app/back/supabasefunction" 
 
 export function DeductionTypesSection() {
   type TipoDeduccion = {

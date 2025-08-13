@@ -2,7 +2,7 @@ import supabase from '../back/supabase'
 
 
 
-/* -------------------- DEPARTAMENTOS -------------------- */
+/*  DEPARTAMENTOS  */
 export async function getDepartamentos() {
   const { data, error } = await supabase
     .from('departamentos')
@@ -39,7 +39,7 @@ export async function deleteDepartamento(id) {
   return data
 }
 
-/* -------------------- PUESTOS -------------------- */
+/*  PUESTOS  */
 export async function getPuestos() {
   const { data, error } = await supabase
     .from('puestos')
@@ -76,7 +76,7 @@ export async function deletePuesto(id) {
   return data
 }
 
-/* -------------------- NOMINAS -------------------- */
+/*  NOMINAS  */
 export async function getNominas() {
   const { data, error } = await supabase
     .from('nominas')
@@ -113,7 +113,7 @@ export async function deleteNomina(id) {
   return data
 }
 
-/* -------------------- EMPLEADOS -------------------- */
+/*  EMPLEADOS  */
 export async function getEmpleados() {
   const { data, error } = await supabase
     .from('empleados')
@@ -127,7 +127,7 @@ export async function createEmpleado({ cedula, nombre, id_departamento, id_puest
     .from('empleados')
     .insert([{ cedula, nombre, id_departamento, id_puesto, salario_mensual, id_nomina }])
     .select()
-    .single()  // <-- aquí agregamos .single()
+    .single() 
   if (error) throw error
   return data
 }
@@ -151,7 +151,7 @@ export async function deleteEmpleado(id) {
   return data
 }
 
-/* -------------------- TIPOS INGRESOS -------------------- */
+/*TIPOS INGRESOS */
 export async function getTiposIngresos() {
   const { data, error } = await supabase
     .from('tipos_ingresos')
@@ -188,7 +188,7 @@ export async function deleteTipoIngreso(id) {
   return data
 }
 
-/* -------------------- TIPOS DEDUCCIONES -------------------- */
+/* TIPOS DEDUCCIONES  */
 export async function getTiposDeducciones() {
   const { data, error } = await supabase
     .from('tipos_deducciones')
@@ -225,7 +225,7 @@ export async function deleteTipoDeduccion(id) {
   return data
 }
 
-/* -------------------- TRANSACCIONES -------------------- */
+/* TRANSACCIONES*/
 export async function getTransacciones() {
   const { data, error } = await supabase
     .from('transacciones')

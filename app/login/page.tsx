@@ -16,7 +16,7 @@ export default function LoginPage() {
     e.preventDefault()
     setError("")
 
-    // 1️⃣ Iniciar sesión
+    // Iniciar sesión
     const { data, error: signInError } = await supabase.auth.signInWithPassword({
       email,
       password
@@ -33,7 +33,7 @@ export default function LoginPage() {
       return
     }
 
-    // 2️⃣ Buscar perfil en la tabla profiles
+    // perfil en la tabla profiles
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("*")
@@ -45,7 +45,7 @@ export default function LoginPage() {
       return
     }
 
-    // 3️⃣ Redirigir al dashboard
+    
     router.push("/")
   }
 

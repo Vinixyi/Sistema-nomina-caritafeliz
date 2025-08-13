@@ -23,7 +23,7 @@ import {
   createTipoIngreso,
   updateTipoIngreso,
   deleteTipoIngreso,
-} from "../../app/back/supabasefunction" // Ajusta ruta según estructura
+} from "../../app/back/supabasefunction" 
 
 export function IncomeTypesSection() {
   type TipoIngreso = {
@@ -41,7 +41,7 @@ export function IncomeTypesSection() {
   // Form Nuevo
   const [nombre, setNombre] = useState("")
   const [dependeSalario, setDependeSalario] = useState(false)
-  const [estado, setEstado] = useState(true) // true = Activo, false = Inactivo
+  const [estado, setEstado] = useState(true) 
 
   // Form Editar
   const [editId, setEditId] = useState<number | null>(null)

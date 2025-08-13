@@ -11,7 +11,7 @@ import { IncomeTypesSection } from "@/components/sections/income-types-section"
 import { DeductionTypesSection } from "@/components/sections/deduction-types-section"
 import { TransactionsSection } from "@/components/sections/transactions-section"
 import { QueriesSection } from "@/components/sections/queries-section"
-import { ReportsSection } from "@/components/sections/reports-section"
+
 
 export function Dashboard() {
   const [activeSection, setActiveSection] = useState("dashboard")
@@ -51,8 +51,6 @@ export function Dashboard() {
         return <TransactionsSection />
       case "queries":
         return <QueriesSection />
-      case "reports":
-        return <ReportsSection />
       default:
         return <EmployeesSection />
     }

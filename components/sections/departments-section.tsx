@@ -40,7 +40,7 @@ export function DepartmentsSection() {
   const [nombre, setNombre] = useState("")
   const [ubicacionFisica, setUbicacionFisica] = useState("")
   const [responsableArea, setResponsableArea] = useState("")
-  const [editId, setEditId] = useState<number | null>(null) // id para editar o null si es nuevo
+  const [editId, setEditId] = useState<number | null>(null) 
 
   useEffect(() => {
     async function loadDepartamentos() {

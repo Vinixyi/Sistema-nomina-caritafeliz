@@ -17,7 +17,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Briefcase, Plus, Search, Edit, Trash2, AlertTriangle, DollarSign } from "lucide-react"
-import { getPuestos, createPuesto, updatePuesto, deletePuesto } from "../../app/back/supabasefunction" // Importa updatePuesto
+import { getPuestos, createPuesto, updatePuesto, deletePuesto } from "../../app/back/supabasefunction" 
 
 type Puesto = {
   id_puesto: number

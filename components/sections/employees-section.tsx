@@ -24,7 +24,7 @@ import {
   getPuestos
 } from "../../app/back/supabasefunction"
 
-// ---- Algoritmo de validación de cédula ----
+//Algoritmo de validación de cédula 
 const validarCedula = (cedula: string): boolean => {
   const cleaned = cedula.replace(/-/g, "")
   if (!/^\d{11}$/.test(cleaned)) return false
@@ -263,15 +263,12 @@ export function EmployeesSection() {
     // Llamar a la función deleteEmpleado
     const result = await deleteEmpleado(id)
     
-    // Si llegamos aquí, la eliminación fue exitosa
     setEmpleados(prev => prev.filter(e => e.id_empleado !== id))
-    
-    // Opcional: Mostrar mensaje de éxito
     alert('Empleado eliminado correctamente')
   } catch (error) {
     console.error('Error al eliminar empleado:', error)
     
-    // Mostrar mensaje de error al usuario
+    
     alert(`Error al eliminar empleado: ${error instanceof Error ? error.message : 'Error desconocido'}`)
   }
 }
