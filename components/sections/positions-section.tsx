@@ -17,7 +17,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Briefcase, Plus, Search, Edit, Trash2, AlertTriangle, DollarSign } from "lucide-react"
-import { getPuestos, createPuesto, updatePuesto, deletePuesto } from "../../app/back/supabasefunction" 
+import { getPuestos, createPuesto, updatePuesto, deletePuesto } from "../../app/back/supabasefunction"
 
 type Puesto = {
   id_puesto: number
@@ -71,15 +71,29 @@ export function PositionsSection() {
         alert("Por favor completa todos los campos")
         return
       }
+
+      const min = Number(salarioMinimo)
+      const max = Number(salarioMaximo)
+
+      if (isNaN(min) || isNaN(max) || min <= 0 || max <= 0) {
+        alert("Los salarios deben ser números positivos")
+        return
+      }
+
+      if (min >= max) {
+        alert("El salario mínimo debe ser menor que el salario máximo")
+        return
+      }
+
       const nuevo = await createPuesto({
         nombre,
         nivel_riesgo: nivelRiesgo,
-        salario_minimo: Number(salarioMinimo),
-        salario_maximo: Number(salarioMaximo),
+        salario_minimo: min,
+        salario_maximo: max,
       })
+
       setPuestos((prev) => [...prev, nuevo])
       setIsDialogOpen(false)
-      // Limpiar formulario
       setNombre("")
       setNivelRiesgo("")
       setSalarioMinimo("")
@@ -107,12 +121,26 @@ export function PositionsSection() {
       alert("Completa todos los campos para actualizar")
       return
     }
+
+    const min = Number(editSalarioMinimo)
+    const max = Number(editSalarioMaximo)
+
+    if (isNaN(min) || isNaN(max) || min <= 0 || max <= 0) {
+      alert("Los salarios deben ser números positivos")
+      return
+    }
+
+    if (min >= max) {
+      alert("El salario mínimo debe ser menor que el salario máximo")
+      return
+    }
+
     try {
       const actualizado = await updatePuesto(editPuesto.id_puesto, {
         nombre: editNombre,
         nivel_riesgo: editNivelRiesgo,
-        salario_minimo: Number(editSalarioMinimo),
-        salario_maximo: Number(editSalarioMaximo),
+        salario_minimo: min,
+        salario_maximo: max,
       })
       setPuestos((prev) =>
         prev.map((p) => (p.id_puesto === editPuesto.id_puesto ? actualizado : p)),
@@ -197,6 +225,7 @@ export function PositionsSection() {
                   <Input
                     id="salarioMinimo"
                     type="number"
+                    min="1"
                     value={salarioMinimo}
                     onChange={(e) => setSalarioMinimo(e.target.value)}
                     placeholder="70000"
@@ -207,6 +236,7 @@ export function PositionsSection() {
                   <Input
                     id="salarioMaximo"
                     type="number"
+                    min="1"
                     value={salarioMaximo}
                     onChange={(e) => setSalarioMaximo(e.target.value)}
                     placeholder="100000"
@@ -261,6 +291,7 @@ export function PositionsSection() {
                 <Input
                   id="editSalarioMinimo"
                   type="number"
+                  min="1"
                   value={editSalarioMinimo}
                   onChange={(e) => setEditSalarioMinimo(e.target.value)}
                   placeholder="70000"
@@ -271,6 +302,7 @@ export function PositionsSection() {
                 <Input
                   id="editSalarioMaximo"
                   type="number"
+                  min="1"
                   value={editSalarioMaximo}
                   onChange={(e) => setEditSalarioMaximo(e.target.value)}
                   placeholder="100000"
