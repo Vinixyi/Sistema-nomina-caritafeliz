@@ -1,9 +1,10 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { createClientComponentClient } from "@supabase/auth-helpers-nextjs"
 import {
   Users,
   Building2,
@@ -12,14 +13,12 @@ import {
   TrendingDown,
   Receipt,
   Search,
-  FileText,
-  LayoutDashboard,
   ChevronLeft,
   ChevronRight,
+  LogOut,
 } from "lucide-react"
 
 const menuItems = [
-  { icon: LayoutDashboard, label: "Dashboard", id: "dashboard" },
   { icon: Users, label: "Empleados", id: "employees" },
   { icon: Building2, label: "Departamentos", id: "departments" },
   { icon: Briefcase, label: "Puestos", id: "positions" },
@@ -27,7 +26,6 @@ const menuItems = [
   { icon: TrendingDown, label: "Tipos de Deducciones", id: "deduction-types" },
   { icon: Receipt, label: "Transacciones", id: "transactions" },
   { icon: Search, label: "Consultas", id: "queries" },
-  { icon: FileText, label: "Reportes", id: "reports" },
 ]
 
 interface SidebarProps {
@@ -37,6 +35,35 @@ interface SidebarProps {
 
 export function Sidebar({ activeSection = "dashboard", onSectionChange }: SidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false)
+  const [userName, setUserName] = useState("")
+  const supabase = createClientComponentClient()
+
+  useEffect(() => {
+    const getUserProfile = async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+
+      if (user) {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("full_name")
+          .eq("id", user.id)
+          .single()
+
+        if (profile) {
+          setUserName(profile.full_name)
+        }
+      }
+    }
+
+    getUserProfile()
+  }, [supabase])
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut()
+    window.location.href = "/login"
+  }
 
   return (
     <div
@@ -90,12 +117,25 @@ export function Sidebar({ activeSection = "dashboard", onSectionChange }: Sideba
         </nav>
       </ScrollArea>
 
-      {/* Footer */}
-      {!isCollapsed && (
-        <div className="p-4 border-t border-sidebar-border">
-          <div className="text-xs text-sidebar-foreground/60 text-center">© 2024 PayrollPro</div>
-        </div>
-      )}
+      {/* Footer usuario y logout */}
+      <div className="p-4 border-t border-sidebar-border">
+        {!isCollapsed && (
+          <div className="mb-3 text-center">
+            <p className="text-sm font-medium text-sidebar-foreground">{userName || "Usuario"}</p>
+          </div>
+        )}
+        <Button
+          variant="ghost"
+          className={cn(
+            "w-full justify-start text-red-500 hover:bg-red-500/10 hover:text-red-600",
+            isCollapsed && "px-2",
+          )}
+          onClick={handleLogout}
+        >
+          <LogOut className={cn("w-4 h-4", !isCollapsed && "mr-3")} />
+          {!isCollapsed && <span>Cerrar sesión</span>}
+        </Button>
+      </div>
     </div>
   )
 }

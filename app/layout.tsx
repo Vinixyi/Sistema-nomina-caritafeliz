@@ -4,9 +4,9 @@ import { GeistMono } from 'geist/font/mono'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'v0 App',
-  description: 'Created with v0',
-  generator: 'v0.dev',
+  title: 'Sistema de Nómina',
+  description: 'Sistema de gestión de nóminas para empresas',
+  generator: 'Next.js',
 }
 
 export default function RootLayout({
