@@ -30,7 +30,7 @@ import { Receipt, Plus, Search, Edit, Trash2, TrendingUp, TrendingDown, Calendar
 interface Empleado {
   id_empleado: number
   nombre: string
-  // otros campos si tienes
+  salario_base?: number | null
 }
 
 interface Transaccion {
@@ -46,9 +46,17 @@ interface Transaccion {
 interface Concepto {
   id: number
   nombre: string
-  // otros campos si tienes
+  depende_salario: boolean
+  estado: string
 }
 
+interface BalanceEmpleado {
+  id_empleado: number
+  nombre: string
+  totalIngresos: number
+  totalDeducciones: number
+  balance: number
+}
 
 export function TransactionsSection() {
   // Estados generales
@@ -56,6 +64,8 @@ export function TransactionsSection() {
   const [transacciones, setTransacciones] = useState<Transaccion[]>([])
   const [tiposIngresos, setTiposIngresos] = useState<Concepto[]>([])
   const [tiposDeducciones, setTiposDeducciones] = useState<Concepto[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   // Estados filtro y búsqueda
   const [searchTerm, setSearchTerm] = useState("")
@@ -80,14 +90,13 @@ export function TransactionsSection() {
   const [editEstadoSeleccionado, setEditEstadoSeleccionado] = useState("")
   const [editFecha, setEditFecha] = useState("")
 
-  // Mapeo para mostrar texto de concepto por id
-  // Se actualizará según datos reales de tipos ingresos/deducciones
-  const conceptosMapTexto = {}
-
-  // Efecto para cargar empleados, transacciones y tipos ingresos/deducciones
+  // Cargar datos iniciales
   useEffect(() => {
     async function fetchData() {
       try {
+        setLoading(true)
+        setError(null)
+        
         const [emps, transs, ingresosRaw, deduccionesRaw] = await Promise.all([
           getEmpleados(),
           getTransacciones(),
@@ -95,55 +104,126 @@ export function TransactionsSection() {
           getTiposDeducciones(),
         ])
 
-        // Normalizar para que todos tengan 'id'
+        const empleadosNormalizados = (emps || []).map(emp => ({
+          ...emp,
+          salario_base: emp.salario_base || 0
+        }))
+
         const ingresos = (ingresosRaw || []).map(i => ({
           id: i.id_ingreso,
           nombre: i.nombre,
-          depende_salario: i.depende_salario,
-          estado: i.estado,
+          depende_salario: i.depende_salario || false,
+          estado: i.estado || "Activo"
         }))
 
         const deducciones = (deduccionesRaw || []).map(d => ({
           id: d.id_deduccion,
           nombre: d.nombre,
-          depende_salario: d.depende_salario,
-          estado: d.estado,
+          depende_salario: d.depende_salario || false,
+          estado: d.estado || "Activo"
         }))
 
-        setEmpleados(emps || [])
+        setEmpleados(empleadosNormalizados)
         setTransacciones(transs || [])
         setTiposIngresos(ingresos)
         setTiposDeducciones(deducciones)
-      } catch (error) {
-        console.error("Error cargando datos:", error)
+      } catch (err) {
+        console.error("Error cargando datos:", err)
+        setError("Error al cargar los datos. Intente nuevamente.")
+      } finally {
+        setLoading(false)
       }
     }
     fetchData()
   }, [])
 
-  // Actualiza el concepto seleccionado y limpia cuando cambia tipo de transacción
+  // Actualizar monto cuando se selecciona un concepto que depende del salario
+  useEffect(() => {
+    if (conceptoSeleccionado && tipoSeleccionado && empleadoSeleccionado) {
+      const concepto = tipoSeleccionado === "Ingreso" 
+        ? tiposIngresos.find(i => i.id === Number(conceptoSeleccionado))
+        : tiposDeducciones.find(d => d.id === Number(conceptoSeleccionado))
+      
+      if (concepto?.depende_salario) {
+        const empleado = empleados.find(e => e.id_empleado === Number(empleadoSeleccionado))
+        if (empleado && empleado.salario_base !== undefined && empleado.salario_base !== null) {
+          setMonto(empleado.salario_base.toString())
+        } else {
+          setMonto("")
+          alert("El empleado seleccionado no tiene un salario base definido")
+        }
+      }
+    }
+  }, [conceptoSeleccionado, tipoSeleccionado, empleadoSeleccionado, empleados, tiposIngresos, tiposDeducciones])
+
+  // Limpiar al cambiar tipo de transacción
   useEffect(() => {
     setConceptoSeleccionado("")
+    setMonto("")
   }, [tipoSeleccionado])
 
-  // Igual para edición
+  // Limpiar al cambiar tipo de transacción en edición
   useEffect(() => {
     setEditConceptoSeleccionado("")
+    setEditMonto("")
   }, [editTipoSeleccionado])
 
-  // Función para obtener opciones de concepto según tipo seleccionado (nuevo)
-  const opcionesConcepto = tipoSeleccionado === "Ingreso" ? tiposIngresos : tipoSeleccionado === "Deduccion" ? tiposDeducciones : []
+  // Obtener opciones de concepto activas
+  const opcionesConcepto = tipoSeleccionado === "Ingreso" 
+    ? tiposIngresos.filter(i => i.estado === "Activo") 
+    : tipoSeleccionado === "Deduccion" 
+      ? tiposDeducciones.filter(d => d.estado === "Activo")
+      : []
 
-  // Función para obtener opciones de concepto según tipo seleccionado (edición)
-  const opcionesConceptoEdit = editTipoSeleccionado === "Ingreso" ? tiposIngresos : editTipoSeleccionado === "Deduccion" ? tiposDeducciones : []
+  const opcionesConceptoEdit = editTipoSeleccionado === "Ingreso" 
+    ? tiposIngresos.filter(i => i.estado === "Activo")
+    : editTipoSeleccionado === "Deduccion" 
+      ? tiposDeducciones.filter(d => d.estado === "Activo")
+      : []
 
-  // Función para guardar nueva transacción
+  // Validar monto positivo
+  const validarMonto = (value: string) => {
+    const num = Number(value)
+    return !isNaN(num) && num >= 0
+  }
+
+  // Calcular balances por empleado
+  const calcularBalances = (): BalanceEmpleado[] => {
+    return empleados.map(empleado => {
+      const transaccionesEmpleado = transacciones.filter(t => t.id_empleado === empleado.id_empleado)
+      
+      const totalIngresos = transaccionesEmpleado
+        .filter(t => t.tipo === "Ingreso" && t.estado === "Activo")
+        .reduce((sum, t) => sum + t.monto, 0)
+        
+      const totalDeducciones = transaccionesEmpleado
+        .filter(t => t.tipo === "Deduccion" && t.estado === "Activo")
+        .reduce((sum, t) => sum + t.monto, 0)
+        
+      return {
+        id_empleado: empleado.id_empleado,
+        nombre: empleado.nombre,
+        totalIngresos,
+        totalDeducciones,
+        balance: totalIngresos - totalDeducciones
+      }
+    }).sort((a, b) => b.balance - a.balance)
+  }
+
+  // Guardar nueva transacción
   async function handleGuardar() {
     if (!empleadoSeleccionado || !tipoSeleccionado || !conceptoSeleccionado || !monto || !estadoSeleccionado || !fecha) {
-      alert("Por favor completa todos los campos.")
+      alert("Por favor complete todos los campos.")
       return
     }
+
+    if (!validarMonto(monto)) {
+      alert("El monto debe ser un número positivo.")
+      return
+    }
+
     try {
+      setLoading(true)
       const nueva = await createTransaccion({
         id_empleado: Number(empleadoSeleccionado),
         id_ingreso_deduccion: Number(conceptoSeleccionado),
@@ -154,24 +234,27 @@ export function TransactionsSection() {
       })
       setTransacciones([...transacciones, nueva])
       setIsDialogOpen(false)
-      // limpiar campos
-      setEmpleadoSeleccionado("")
-      setTipoSeleccionado("")
-      setConceptoSeleccionado("")
-      setMonto("")
-      setEstadoSeleccionado("")
-      setFecha("")
-      } catch (error) {
-      if (error instanceof Error) {
-        alert("Error al guardar transacción: " + error.message)
-      } else {
-        alert("Error desconocido al guardar transacción")
-      }
+      resetForm()
+    } catch (error) {
+      console.error("Error al guardar:", error)
+      alert(error instanceof Error ? error.message : "Error desconocido al guardar")
+    } finally {
+      setLoading(false)
     }
   }
 
-  // Abrir modal editar y setear datos
- function abrirModalEditar(transaccion: Transaccion) {
+  // Resetear formulario
+  const resetForm = () => {
+    setEmpleadoSeleccionado("")
+    setTipoSeleccionado("")
+    setConceptoSeleccionado("")
+    setMonto("")
+    setEstadoSeleccionado("")
+    setFecha("")
+  }
+
+  // Abrir modal de edición
+  function abrirModalEditar(transaccion: Transaccion) {
     setEditId(transaccion.id_transaccion)
     setEditEmpleadoSeleccionado(String(transaccion.id_empleado))
     setEditTipoSeleccionado(transaccion.tipo)
@@ -182,13 +265,20 @@ export function TransactionsSection() {
     setIsEditDialogOpen(true)
   }
 
-  // Guardar cambios edición
+  // Guardar edición
   async function handleGuardarEdicion() {
-    if (!editEmpleadoSeleccionado || !editTipoSeleccionado || !editConceptoSeleccionado || !editMonto || !editEstadoSeleccionado || !editFecha) {
-      alert("Por favor completa todos los campos.")
+    if (!editId || !editEmpleadoSeleccionado || !editTipoSeleccionado || !editConceptoSeleccionado || !editMonto || !editEstadoSeleccionado || !editFecha) {
+      alert("Por favor complete todos los campos.")
       return
     }
+
+    if (!validarMonto(editMonto)) {
+      alert("El monto debe ser un número positivo.")
+      return
+    }
+
     try {
+      setLoading(true)
       const editada = await updateTransaccion(editId, {
         id_empleado: Number(editEmpleadoSeleccionado),
         id_ingreso_deduccion: Number(editConceptoSeleccionado),
@@ -199,26 +289,27 @@ export function TransactionsSection() {
       })
       setTransacciones(transacciones.map(t => (t.id_transaccion === editId ? editada : t)))
       setIsEditDialogOpen(false)
-   } catch (error) {
-  if (error instanceof Error) {
-    alert("Error al guardar transacción: " + error.message)
-  } else {
-    alert("Error desconocido al guardar transacción")
-  }
+    } catch (error) {
+      console.error("Error al editar:", error)
+      alert(error instanceof Error ? error.message : "Error desconocido al editar")
+    } finally {
+      setLoading(false)
     }
   }
 
-  // Filtrado y búsqueda
+  // Filtrar transacciones
   const filteredTransactions = transacciones.filter((t) => {
     if (filterType !== "all" && t.tipo !== filterType) return false
     if (!searchTerm) return true
+    
     const empleado = empleados.find(e => e.id_empleado === t.id_empleado)
-    const textoEmpleado = empleado ? empleado.nombre.toLowerCase() : ""
-    const textoConcepto = (() => {
-      const tipoArray = t.tipo === "Ingreso" ? tiposIngresos : tiposDeducciones
-      const concepto = tipoArray.find(c => c.id === t.id_ingreso_deduccion)
-      return concepto ? concepto.nombre.toLowerCase() : ""
-    })()
+    const textoEmpleado = empleado?.nombre.toLowerCase() || ""
+    
+    const concepto = t.tipo === "Ingreso" 
+      ? tiposIngresos.find(i => i.id === t.id_ingreso_deduccion)
+      : tiposDeducciones.find(d => d.id === t.id_ingreso_deduccion)
+    const textoConcepto = concepto?.nombre.toLowerCase() || ""
+    
     return (
       textoEmpleado.includes(searchTerm.toLowerCase()) ||
       textoConcepto.includes(searchTerm.toLowerCase()) ||
@@ -226,13 +317,13 @@ export function TransactionsSection() {
     )
   })
 
-  // Totales para resumen (por tipo y estado activo)
-  const totalIngresos = transacciones
-    .filter(t => t.tipo === "Ingreso" && t.estado === "Activo")
-    .reduce((acc, cur) => acc + Number(cur.monto), 0)
-  const totalDeducciones = transacciones
-    .filter(t => t.tipo === "Deduccion" && t.estado === "Activo")
-    .reduce((acc, cur) => acc + Number(cur.monto), 0)
+  if (loading && !transacciones.length) {
+    return <div className="p-6 text-center">Cargando datos...</div>
+  }
+
+  if (error) {
+    return <div className="p-6 text-center text-red-600">{error}</div>
+  }
 
   return (
     <div className="p-6 space-y-6">
@@ -247,7 +338,7 @@ export function TransactionsSection() {
         </div>
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
-            <Button className="bg-orange-600 hover:bg-orange-700">
+            <Button className="bg-orange-600 hover:bg-orange-700" disabled={loading}>
               <Plus className="w-4 h-4 mr-2" />
               Nueva Transacción
             </Button>
@@ -259,8 +350,12 @@ export function TransactionsSection() {
             </DialogHeader>
             <div className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="empleado">Empleado</Label>
-                <Select value={empleadoSeleccionado} onValueChange={setEmpleadoSeleccionado}>
+                <Label htmlFor="empleado">Empleado *</Label>
+                <Select 
+                  value={empleadoSeleccionado} 
+                  onValueChange={setEmpleadoSeleccionado}
+                  disabled={loading}
+                >
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccionar empleado" />
                   </SelectTrigger>
@@ -275,8 +370,12 @@ export function TransactionsSection() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="tipo">Tipo de Transacción</Label>
-                <Select value={tipoSeleccionado} onValueChange={setTipoSeleccionado}>
+                <Label htmlFor="tipo">Tipo de Transacción *</Label>
+                <Select 
+                  value={tipoSeleccionado} 
+                  onValueChange={setTipoSeleccionado}
+                  disabled={loading}
+                >
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccionar tipo" />
                   </SelectTrigger>
@@ -288,37 +387,49 @@ export function TransactionsSection() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="concepto">Concepto</Label>
-                <Select value={conceptoSeleccionado} onValueChange={setConceptoSeleccionado}>
+                <Label htmlFor="concepto">Concepto *</Label>
+                <Select 
+                  value={conceptoSeleccionado} 
+                  onValueChange={setConceptoSeleccionado}
+                  disabled={!tipoSeleccionado || loading}
+                >
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccionar concepto" />
                   </SelectTrigger>
-<SelectContent>
-  {opcionesConcepto
-    .filter((item) => item.id !== undefined && item.id !== null)
-    .map((item) => (
-      <SelectItem key={`${tipoSeleccionado}-${item.id}`} value={String(item.id)}>
-        {item.nombre}
-      </SelectItem>
-    ))}
-</SelectContent>
+                  <SelectContent>
+                    {opcionesConcepto.map((item) => (
+                      <SelectItem key={`${tipoSeleccionado}-${item.id}`} value={String(item.id)}>
+                        {item.nombre}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
                 </Select>
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="monto">Monto</Label>
+                <Label htmlFor="monto">Monto *</Label>
                 <Input
                   id="monto"
                   type="number"
                   placeholder="85000"
                   value={monto}
-                  onChange={(e) => setMonto(e.target.value)}
+                  onChange={(e) => validarMonto(e.target.value) && setMonto(e.target.value)}
+                  min="0"
+                  step="0.01"
+                  disabled={loading}
                 />
+                {!validarMonto(monto) && monto !== "" && (
+                  <p className="text-sm text-red-600">El monto debe ser positivo</p>
+                )}
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="estado">Estado</Label>
-                <Select value={estadoSeleccionado} onValueChange={setEstadoSeleccionado}>
+                <Label htmlFor="estado">Estado *</Label>
+                <Select 
+                  value={estadoSeleccionado} 
+                  onValueChange={setEstadoSeleccionado}
+                  disabled={loading}
+                >
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccionar estado" />
                   </SelectTrigger>
@@ -330,20 +441,29 @@ export function TransactionsSection() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="fecha">Fecha</Label>
+                <Label htmlFor="fecha">Fecha *</Label>
                 <Input
                   id="fecha"
                   type="date"
                   value={fecha}
                   onChange={(e) => setFecha(e.target.value)}
+                  disabled={loading}
                 />
               </div>
 
-              <div className="flex space-x-2">
-                <Button className="flex-1" onClick={handleGuardar}>
-                  Guardar
+              <div className="flex space-x-2 pt-2">
+                <Button 
+                  className="flex-1" 
+                  onClick={handleGuardar}
+                  disabled={loading}
+                >
+                  {loading ? "Guardando..." : "Guardar"}
                 </Button>
-                <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
+                <Button 
+                  variant="outline" 
+                  onClick={() => setIsDialogOpen(false)}
+                  disabled={loading}
+                >
                   Cancelar
                 </Button>
               </div>
@@ -352,47 +472,45 @@ export function TransactionsSection() {
         </Dialog>
       </div>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <Card className="bg-gradient-to-br from-green-50 to-green-100 dark:from-green-950 dark:to-green-900 border-green-200 dark:border-green-800">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-green-700 dark:text-green-300">Total Ingresos</CardTitle>
-            <TrendingUp className="h-4 w-4 text-green-600 dark:text-green-400" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-green-900 dark:text-green-100">
-              ${totalIngresos.toLocaleString()}
-            </div>
-            <p className="text-xs text-green-600 dark:text-green-400">Este mes</p>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-gradient-to-br from-red-50 to-red-100 dark:from-red-950 dark:to-red-900 border-red-200 dark:border-red-800">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-red-700 dark:text-red-300">Total Deducciones</CardTitle>
-            <TrendingDown className="h-4 w-4 text-red-600 dark:text-red-400" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-red-900 dark:text-red-100">
-              ${totalDeducciones.toLocaleString()}
-            </div>
-            <p className="text-xs text-red-600 dark:text-red-400">Este mes</p>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-gradient-to-br from-blue-50 to-blue-100 dark:from-blue-950 dark:to-blue-900 border-blue-200 dark:border-blue-800">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-blue-700 dark:text-blue-300">Neto</CardTitle>
-            <Receipt className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-blue-900 dark:text-blue-100">
-              ${(totalIngresos - totalDeducciones).toLocaleString()}
-            </div>
-            <p className="text-xs text-blue-600 dark:text-blue-400">Diferencia</p>
-          </CardContent>
-        </Card>
-      </div>
+      {/* Balance por Empleado */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Balance por Empleado</CardTitle>
+          <CardDescription>Resumen acumulado de ingresos y deducciones por empleado</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Empleado</TableHead>
+                <TableHead className="text-right">Total Ingresos</TableHead>
+                <TableHead className="text-right">Total Deducciones</TableHead>
+                <TableHead className="text-right">Balance</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {calcularBalances().map((empleado) => (
+                <TableRow key={empleado.id_empleado}>
+                  <TableCell className="font-medium">{empleado.nombre}</TableCell>
+                  <TableCell className="text-right font-mono text-green-600 dark:text-green-400">
+                    ${empleado.totalIngresos.toLocaleString()}
+                  </TableCell>
+                  <TableCell className="text-right font-mono text-red-600 dark:text-red-400">
+                    ${empleado.totalDeducciones.toLocaleString()}
+                  </TableCell>
+                  <TableCell className={`text-right font-mono font-bold ${
+                    empleado.balance >= 0 
+                      ? "text-green-600 dark:text-green-400" 
+                      : "text-red-600 dark:text-red-400"
+                  }`}>
+                    ${empleado.balance.toLocaleString()}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
       {/* Search and Filters */}
       <Card>
@@ -400,7 +518,7 @@ export function TransactionsSection() {
           <CardTitle className="text-lg">Buscar Transacciones</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="flex space-x-4">
+          <div className="flex flex-col md:flex-row gap-4">
             <div className="flex-1 relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground w-4 h-4" />
               <Input
@@ -408,10 +526,15 @@ export function TransactionsSection() {
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-10"
+                disabled={loading}
               />
             </div>
-            <Select value={filterType} onValueChange={setFilterType}>
-              <SelectTrigger className="w-48">
+            <Select 
+              value={filterType} 
+              onValueChange={setFilterType}
+              disabled={loading}
+            >
+              <SelectTrigger className="w-full md:w-48">
                 <SelectValue placeholder="Filtrar por tipo" />
               </SelectTrigger>
               <SelectContent>
@@ -433,8 +556,12 @@ export function TransactionsSection() {
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="editEmpleado">Empleado</Label>
-              <Select value={editEmpleadoSeleccionado} onValueChange={setEditEmpleadoSeleccionado}>
+              <Label htmlFor="editEmpleado">Empleado *</Label>
+              <Select 
+                value={editEmpleadoSeleccionado} 
+                onValueChange={setEditEmpleadoSeleccionado}
+                disabled={loading}
+              >
                 <SelectTrigger>
                   <SelectValue placeholder="Seleccionar empleado" />
                 </SelectTrigger>
@@ -449,8 +576,12 @@ export function TransactionsSection() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="editTipo">Tipo de Transacción</Label>
-              <Select value={editTipoSeleccionado} onValueChange={setEditTipoSeleccionado}>
+              <Label htmlFor="editTipo">Tipo de Transacción *</Label>
+              <Select 
+                value={editTipoSeleccionado} 
+                onValueChange={setEditTipoSeleccionado}
+                disabled={loading}
+              >
                 <SelectTrigger>
                   <SelectValue placeholder="Seleccionar tipo" />
                 </SelectTrigger>
@@ -462,13 +593,17 @@ export function TransactionsSection() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="editConcepto">Concepto</Label>
-              <Select value={editConceptoSeleccionado} onValueChange={setEditConceptoSeleccionado}>
+              <Label htmlFor="editConcepto">Concepto *</Label>
+              <Select 
+                value={editConceptoSeleccionado} 
+                onValueChange={setEditConceptoSeleccionado}
+                disabled={!editTipoSeleccionado || loading}
+              >
                 <SelectTrigger>
                   <SelectValue placeholder="Seleccionar concepto" />
                 </SelectTrigger>
                 <SelectContent>
-                 {opcionesConceptoEdit.map((item) => (
+                  {opcionesConceptoEdit.map((item) => (
                     <SelectItem key={`${editTipoSeleccionado}-${item.id}`} value={String(item.id)}>
                       {item.nombre}
                     </SelectItem>
@@ -478,19 +613,29 @@ export function TransactionsSection() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="editMonto">Monto</Label>
+              <Label htmlFor="editMonto">Monto *</Label>
               <Input
                 id="editMonto"
                 type="number"
                 placeholder="85000"
                 value={editMonto}
-                onChange={(e) => setEditMonto(e.target.value)}
+                onChange={(e) => validarMonto(e.target.value) && setEditMonto(e.target.value)}
+                min="0"
+                step="0.01"
+                disabled={loading}
               />
+              {!validarMonto(editMonto) && editMonto !== "" && (
+                <p className="text-sm text-red-600">El monto debe ser positivo</p>
+              )}
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="editEstado">Estado</Label>
-              <Select value={editEstadoSeleccionado} onValueChange={setEditEstadoSeleccionado}>
+              <Label htmlFor="editEstado">Estado *</Label>
+              <Select 
+                value={editEstadoSeleccionado} 
+                onValueChange={setEditEstadoSeleccionado}
+                disabled={loading}
+              >
                 <SelectTrigger>
                   <SelectValue placeholder="Seleccionar estado" />
                 </SelectTrigger>
@@ -502,20 +647,29 @@ export function TransactionsSection() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="editFecha">Fecha</Label>
+              <Label htmlFor="editFecha">Fecha *</Label>
               <Input
                 id="editFecha"
                 type="date"
                 value={editFecha}
                 onChange={(e) => setEditFecha(e.target.value)}
+                disabled={loading}
               />
             </div>
 
-            <div className="flex space-x-2">
-              <Button className="flex-1" onClick={handleGuardarEdicion}>
-                Guardar Cambios
+            <div className="flex space-x-2 pt-2">
+              <Button 
+                className="flex-1" 
+                onClick={handleGuardarEdicion}
+                disabled={loading}
+              >
+                {loading ? "Guardando..." : "Guardar Cambios"}
               </Button>
-              <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
+              <Button 
+                variant="outline" 
+                onClick={() => setIsEditDialogOpen(false)}
+                disabled={loading}
+              >
                 Cancelar
               </Button>
             </div>
@@ -527,91 +681,122 @@ export function TransactionsSection() {
       <Card>
         <CardHeader>
           <CardTitle>Lista de Transacciones</CardTitle>
-          <CardDescription>{filteredTransactions.length} transacciones encontradas</CardDescription>
+          <CardDescription>
+            {loading ? "Cargando..." : `${filteredTransactions.length} transacciones encontradas`}
+          </CardDescription>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>ID Transacción</TableHead>
-                <TableHead>Empleado</TableHead>
-                <TableHead>Tipo</TableHead>
-                <TableHead>Concepto</TableHead>
-                <TableHead>Fecha</TableHead>
-                <TableHead>Monto</TableHead>
-                <TableHead>Estado</TableHead>
-                <TableHead>Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredTransactions.map((transaction) => {
-                const empleado = empleados.find((e) => e.id_empleado === transaction.id_empleado)
-                const tipoArray = transaction.tipo === "Ingreso" ? tiposIngresos : tiposDeducciones
-                const concepto = tipoArray.find((c) => c.id === transaction.id_ingreso_deduccion)
-                return (
-                  <TableRow key={transaction.id_transaccion}>
-                    <TableCell className="font-mono text-sm">{transaction.id_transaccion}</TableCell>
-                    <TableCell className="font-medium">{empleado ? empleado.nombre : "Desconocido"}</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={transaction.tipo === "Ingreso" ? "default" : "destructive"}
-                        className={
-                          transaction.tipo === "Ingreso"
-                            ? "bg-green-100 text-green-800"
-                            : "bg-red-100 text-red-800"
-                        }
-                      >
-                        {transaction.tipo === "Ingreso" ? (
-                          <TrendingUp className="w-3 h-3 mr-1" />
-                        ) : (
-                          <TrendingDown className="w-3 h-3 mr-1" />
-                        )}
-                        {transaction.tipo}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{concepto ? concepto.nombre : "Desconocido"}</TableCell>
-                    <TableCell className="flex items-center space-x-1">
-                      <Calendar className="w-4 h-4 text-muted-foreground" />
-                      <span>{transaction.fecha}</span>
-                    </TableCell>
-                    <TableCell className="font-mono">${Number(transaction.monto).toLocaleString()}</TableCell>
-                    <TableCell>
-                      <Badge variant={transaction.estado === "Activo" ? "default" : "secondary"}>
-                        {transaction.estado}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex space-x-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => abrirModalEditar(transaction)}
-                        >
-                          <Edit className="w-4 h-4" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-red-600 hover:text-red-700 bg-transparent"
-                          onClick={async () => {
-                            if (
-                              confirm(`¿Está seguro de eliminar la transacción ${transaction.id_transaccion}?`)
-                            ) {
-                              await deleteTransaccion(transaction.id_transaccion)
-                              const updatedTransacciones = await getTransacciones()
-                              setTransacciones(updatedTransacciones || [])
-                            }
-                          }}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
+          {loading && !filteredTransactions.length ? (
+            <div className="text-center py-8">Cargando transacciones...</div>
+          ) : filteredTransactions.length === 0 ? (
+            <div className="text-center py-8">No se encontraron transacciones</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>ID</TableHead>
+                    <TableHead>Empleado</TableHead>
+                    <TableHead>Tipo</TableHead>
+                    <TableHead>Concepto</TableHead>
+                    <TableHead>Fecha</TableHead>
+                    <TableHead>Monto</TableHead>
+                    <TableHead>Estado</TableHead>
+                    <TableHead>Acciones</TableHead>
                   </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
+                </TableHeader>
+                <TableBody>
+                  {filteredTransactions.map((transaction) => {
+                    const empleado = empleados.find((e) => e.id_empleado === transaction.id_empleado)
+                    const concepto = transaction.tipo === "Ingreso" 
+                      ? tiposIngresos.find((c) => c.id === transaction.id_ingreso_deduccion)
+                      : tiposDeducciones.find((c) => c.id === transaction.id_ingreso_deduccion)
+                    
+                    return (
+                      <TableRow key={transaction.id_transaccion}>
+                        <TableCell className="font-mono text-sm">{transaction.id_transaccion}</TableCell>
+                        <TableCell className="font-medium">
+                          {empleado?.nombre || "Desconocido"}
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={transaction.tipo === "Ingreso" ? "default" : "destructive"}
+                            className={
+                              transaction.tipo === "Ingreso"
+                                ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
+                                : "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"
+                            }
+                          >
+                            {transaction.tipo === "Ingreso" ? (
+                              <TrendingUp className="w-3 h-3 mr-1" />
+                            ) : (
+                              <TrendingDown className="w-3 h-3 mr-1" />
+                            )}
+                            {transaction.tipo}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>{concepto?.nombre || "Desconocido"}</TableCell>
+                        <TableCell className="flex items-center space-x-1">
+                          <Calendar className="w-4 h-4 text-muted-foreground" />
+                          <span>{transaction.fecha}</span>
+                        </TableCell>
+                        <TableCell className="font-mono">
+                          ${Number(transaction.monto).toLocaleString()}
+                        </TableCell>
+                        <TableCell>
+                          <Badge 
+                            variant={transaction.estado === "Activo" ? "default" : "secondary"}
+                            className={
+                              transaction.estado === "Activo"
+                                ? "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200"
+                                : "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200"
+                            }
+                          >
+                            {transaction.estado}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex space-x-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => abrirModalEditar(transaction)}
+                              disabled={loading}
+                            >
+                              <Edit className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="text-red-600 hover:text-red-700 bg-transparent"
+                              onClick={async () => {
+                                if (confirm(`¿Está seguro de eliminar la transacción ${transaction.id_transaccion}?`)) {
+                                  try {
+                                    setLoading(true)
+                                    await deleteTransaccion(transaction.id_transaccion)
+                                    const updated = await getTransacciones()
+                                    setTransacciones(updated || [])
+                                  } catch (error) {
+                                    console.error("Error al eliminar:", error)
+                                    alert(error instanceof Error ? error.message : "Error al eliminar")
+                                  } finally {
+                                    setLoading(false)
+                                  }
+                                }
+                              }}
+                              disabled={loading}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -8,70 +8,89 @@ import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Search, Filter, Download, Calendar, Users, Building2, DollarSign } from "lucide-react"
+import { Search, Filter, Download, DollarSign } from "lucide-react"
+import { getEmpleados, getDepartamentos, getPuestos } from "../../app/back/supabasefunction"
+import jsPDF from "jspdf"
+import autoTable from "jspdf-autotable"
 
-// Mock data for query results
-const queryResults = [
-  {
-    id: 1,
-    cedula: "001-123456-7",
-    nombre: "Juan Pérez",
-    departamento: "Desarrollo",
-    puesto: "Desarrollador Senior",
-    salario: 85000,
-    transacciones: 12,
-  },
-  {
-    id: 2,
-    cedula: "001-234567-8",
-    nombre: "María González",
-    departamento: "Recursos Humanos",
-    puesto: "Gerente de RRHH",
-    salario: 95000,
-    transacciones: 8,
-  },
-  {
-    id: 3,
-    cedula: "001-345678-9",
-    nombre: "Carlos Rodríguez",
-    departamento: "Finanzas",
-    puesto: "Contador",
-    salario: 70000,
-    transacciones: 15,
-  },
-]
+type Departamento = {
+  id_departamento: number
+  nombre: string
+}
+
+type Puesto = {
+  id_puesto: number
+  nombre: string
+}
+
+type Empleado = {
+  id_empleado: number
+  cedula: string
+  nombre: string
+  id_departamento: number
+  id_puesto: number
+  salario_mensual: number
+  activo: boolean
+}
 
 export function QueriesSection() {
+  const [results, setResults] = useState<Empleado[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [departamentos, setDepartamentos] = useState<Departamento[]>([])
+  const [puestos, setPuestos] = useState<Puesto[]>([])
   const [queryType, setQueryType] = useState("employees")
   const [department, setDepartment] = useState("")
   const [position, setPosition] = useState("")
   const [salaryMin, setSalaryMin] = useState("")
   const [salaryMax, setSalaryMax] = useState("")
-  const [dateFrom, setDateFrom] = useState("")
-  const [dateTo, setDateTo] = useState("")
-  const [results, setResults] = useState(queryResults)
 
-  const handleSearch = () => {
-    // Simulate filtering logic
-    let filtered = queryResults
-
-    if (department) {
-      filtered = filtered.filter((emp) => emp.departamento.toLowerCase().includes(department.toLowerCase()))
+  useEffect(() => {
+    async function fetchSelectData() {
+      try {
+        const deps = await getDepartamentos()
+        const pos = await getPuestos()
+        setDepartamentos(deps || [])
+        setPuestos(pos || [])
+      } catch (e) {
+        setError("Error al cargar departamentos o puestos")
+      }
     }
+    fetchSelectData()
+  }, [])
 
-    if (position) {
-      filtered = filtered.filter((emp) => emp.puesto.toLowerCase().includes(position.toLowerCase()))
+  const handleSearch = async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      let empleados = await getEmpleados()
+      if (!empleados) empleados = []
+
+      let filtered = empleados
+
+      if (department && department !== "all") {
+        filtered = filtered.filter(emp => String(emp.id_departamento) === department)
+      }
+
+      if (position && position !== "all") {
+        filtered = filtered.filter(emp => String(emp.id_puesto) === position)
+      }
+
+      if (salaryMin) {
+        filtered = filtered.filter(emp => emp.salario_mensual >= Number(salaryMin))
+      }
+
+      if (salaryMax) {
+        filtered = filtered.filter(emp => emp.salario_mensual <= Number(salaryMax))
+      }
+
+      setResults(filtered)
+    } catch (err) {
+      setError("Error al cargar empleados")
+      setResults([])
+    } finally {
+      setLoading(false)
     }
-
-    if (salaryMin) {
-      filtered = filtered.filter((emp) => emp.salario >= Number.parseInt(salaryMin))
-    }
-
-    if (salaryMax) {
-      filtered = filtered.filter((emp) => emp.salario <= Number.parseInt(salaryMax))
-    }
-
-    setResults(filtered)
   }
 
   const clearFilters = () => {
@@ -80,29 +99,130 @@ export function QueriesSection() {
     setPosition("")
     setSalaryMin("")
     setSalaryMax("")
-    setDateFrom("")
-    setDateTo("")
-    setResults(queryResults)
+    setResults([])
   }
+
+  const exportToPDF = () => {
+    if (results.length === 0) return
+
+    setLoading(true)
+    try {
+      const pdf = new jsPDF('p', 'pt', 'a4')
+      const date = new Date().toLocaleDateString()
+
+      // Título
+      pdf.setFont('helvetica', 'bold')
+      pdf.setFontSize(18)
+      pdf.setTextColor(40, 40, 40)
+      pdf.text(`Reporte de Empleados - ${date}`, pdf.internal.pageSize.getWidth() / 2, 40, { align: 'center' })
+
+      // Filtros aplicados
+      pdf.setFont('helvetica', 'normal')
+      pdf.setFontSize(12)
+      pdf.setTextColor(80, 80, 80)
+      
+      let filtersText = "Filtros aplicados: "
+      if (department && department !== "all") {
+        const deptName = departamentos.find(d => String(d.id_departamento) === department)?.nombre || department
+        filtersText += `Departamento: ${deptName}, `
+      }
+      if (position && position !== "all") {
+        const positionName = puestos.find(p => String(p.id_puesto) === position)?.nombre || position
+        filtersText += `Puesto: ${positionName}, `
+      }
+      if (salaryMin) filtersText += `Salario Mín: $${Number(salaryMin).toLocaleString()}, `
+      if (salaryMax) filtersText += `Salario Máx: $${Number(salaryMax).toLocaleString()}`
+
+      pdf.text(filtersText, 40, 70, { maxWidth: 500 })
+
+      // Datos de la tabla
+      const headers = [
+        ['Cédula', 'Nombre', 'Departamento', 'Puesto', 'Salario', 'Estado']
+      ]
+
+      const data = results.map(emp => [
+        emp.cedula,
+        emp.nombre,
+        departamentos.find(d => d.id_departamento === emp.id_departamento)?.nombre || "N/A",
+        puestos.find(p => p.id_puesto === emp.id_puesto)?.nombre || "N/A",
+        `$${emp.salario_mensual.toLocaleString()}`,
+        emp.activo ? "Activo" : "Inactivo"
+      ])
+
+      // Generar tabla
+      autoTable(pdf, {
+        head: headers,
+        body: data,
+        startY: 100,
+        margin: { top: 100 },
+        styles: {
+          cellPadding: 6,
+          fontSize: 10,
+          valign: 'middle',
+          textColor: [0, 0, 0],
+          font: 'helvetica'
+        },
+        headStyles: {
+          fillColor: [220, 220, 220],
+          textColor: [0, 0, 0],
+          fontStyle: 'bold'
+        },
+        alternateRowStyles: {
+          fillColor: [245, 245, 245]
+        },
+        columnStyles: {
+          0: { cellWidth: 'auto' },
+          1: { cellWidth: 'auto' },
+          2: { cellWidth: 'auto' },
+          3: { cellWidth: 'auto' },
+          4: { cellWidth: 'auto' },
+          5: { cellWidth: 'auto' }
+        }
+      })
+
+      // Pie de página
+      pdf.setFontSize(10)
+      pdf.setTextColor(120, 120, 120)
+      pdf.text(
+        `Generado el ${new Date().toLocaleString()}`,
+        pdf.internal.pageSize.getWidth() / 2,
+        pdf.internal.pageSize.getHeight() - 20,
+        { align: 'center' }
+      )
+
+      pdf.save(`reporte_empleados_${date.replace(/\//g, '-')}.pdf`)
+    } catch (error) {
+      console.error("Error al generar PDF:", error)
+      setError("Error al generar el PDF. Intente nuevamente.")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    handleSearch()
+  }, [])
 
   return (
     <div className="p-6 space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-foreground flex items-center space-x-2">
             <Search className="w-8 h-8 text-indigo-600" />
             <span>Consultas Avanzadas</span>
           </h1>
-          <p className="text-muted-foreground">Realiza consultas personalizadas sobre empleados y transacciones</p>
+          <p className="text-muted-foreground">Realiza consultas personalizadas sobre empleados</p>
         </div>
-        <Button className="bg-indigo-600 hover:bg-indigo-700">
+        <Button 
+          className="bg-indigo-600 hover:bg-indigo-700"
+          onClick={exportToPDF}
+          disabled={results.length === 0 || loading}
+        >
           <Download className="w-4 h-4 mr-2" />
-          Exportar Resultados
+          Exportar a PDF
         </Button>
       </div>
 
-      {/* Query Builder */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center space-x-2">
@@ -112,7 +232,6 @@ export function QueriesSection() {
           <CardDescription>Define los criterios de búsqueda para obtener información específica</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          {/* Query Type */}
           <div className="space-y-2">
             <Label htmlFor="queryType">Tipo de Consulta</Label>
             <Select value={queryType} onValueChange={setQueryType}>
@@ -121,14 +240,11 @@ export function QueriesSection() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="employees">Empleados por Criterios</SelectItem>
-                <SelectItem value="transactions">Historial de Transacciones</SelectItem>
-                <SelectItem value="payroll">Nómina por Departamento</SelectItem>
-                <SelectItem value="salary-range">Empleados por Rango Salarial</SelectItem>
+                <SelectItem value="transactions" disabled>Transacciones (Próximamente)</SelectItem>
               </SelectContent>
             </Select>
           </div>
 
-          {/* Filters Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="space-y-2">
               <Label htmlFor="department">Departamento</Label>
@@ -138,10 +254,11 @@ export function QueriesSection() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Todos</SelectItem>
-                  <SelectItem value="desarrollo">Desarrollo</SelectItem>
-                  <SelectItem value="rrhh">Recursos Humanos</SelectItem>
-                  <SelectItem value="finanzas">Finanzas</SelectItem>
-                  <SelectItem value="marketing">Marketing</SelectItem>
+                  {departamentos.map((d) => (
+                    <SelectItem key={d.id_departamento} value={String(d.id_departamento)}>
+                      {d.nombre}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -154,10 +271,11 @@ export function QueriesSection() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Todos</SelectItem>
-                  <SelectItem value="desarrollador">Desarrollador</SelectItem>
-                  <SelectItem value="gerente">Gerente</SelectItem>
-                  <SelectItem value="contador">Contador</SelectItem>
-                  <SelectItem value="analista">Analista</SelectItem>
+                  {puestos.map((p) => (
+                    <SelectItem key={p.id_puesto} value={String(p.id_puesto)}>
+                      {p.nombre}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -179,23 +297,12 @@ export function QueriesSection() {
                 />
               </div>
             </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="dateFrom">Fecha Desde</Label>
-              <Input id="dateFrom" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="dateTo">Fecha Hasta</Label>
-              <Input id="dateTo" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
-            </div>
           </div>
 
-          {/* Action Buttons */}
           <div className="flex space-x-4">
             <Button onClick={handleSearch} className="bg-indigo-600 hover:bg-indigo-700">
               <Search className="w-4 h-4 mr-2" />
-              Ejecutar Consulta
+              {loading ? "Buscando..." : "Ejecutar Consulta"}
             </Button>
             <Button variant="outline" onClick={clearFilters}>
               Limpiar Filtros
@@ -204,62 +311,19 @@ export function QueriesSection() {
         </CardContent>
       </Card>
 
-      {/* Quick Queries */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="cursor-pointer hover:shadow-lg transition-shadow">
-          <CardContent className="p-4">
-            <div className="flex items-center space-x-3">
-              <Users className="w-8 h-8 text-blue-600" />
-              <div>
-                <h3 className="font-semibold">Empleados por Depto</h3>
-                <p className="text-sm text-muted-foreground">Ver empleados agrupados</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="cursor-pointer hover:shadow-lg transition-shadow">
-          <CardContent className="p-4">
-            <div className="flex items-center space-x-3">
-              <DollarSign className="w-8 h-8 text-green-600" />
-              <div>
-                <h3 className="font-semibold">Salarios Altos</h3>
-                <p className="text-sm text-muted-foreground">Empleados +$80,000</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="cursor-pointer hover:shadow-lg transition-shadow">
-          <CardContent className="p-4">
-            <div className="flex items-center space-x-3">
-              <Calendar className="w-8 h-8 text-purple-600" />
-              <div>
-                <h3 className="font-semibold">Transacciones Mes</h3>
-                <p className="text-sm text-muted-foreground">Actividad reciente</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="cursor-pointer hover:shadow-lg transition-shadow">
-          <CardContent className="p-4">
-            <div className="flex items-center space-x-3">
-              <Building2 className="w-8 h-8 text-orange-600" />
-              <div>
-                <h3 className="font-semibold">Nómina por Área</h3>
-                <p className="text-sm text-muted-foreground">Costos departamentales</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Results */}
       <Card>
         <CardHeader>
           <CardTitle>Resultados de la Consulta</CardTitle>
-          <CardDescription>{results.length} registros encontrados</CardDescription>
+          <CardDescription>
+            {loading ? "Cargando..." : `${results.length} registros encontrados`}
+            {results.length > 0 && (
+              <span className="ml-2 text-indigo-600">
+                <DollarSign className="inline h-4 w-4 mr-1" />
+                Salario promedio: ${(results.reduce((acc, emp) => acc + emp.salario_mensual, 0) / results.length).toLocaleString(undefined, {maximumFractionDigits: 2})}
+              </span>
+            )}
+          </CardDescription>
+          {error && <p className="text-red-600">{error}</p>}
         </CardHeader>
         <CardContent>
           <Table>
@@ -270,24 +334,37 @@ export function QueriesSection() {
                 <TableHead>Departamento</TableHead>
                 <TableHead>Puesto</TableHead>
                 <TableHead>Salario</TableHead>
-                <TableHead>Transacciones</TableHead>
+                <TableHead>Estado</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {results.map((employee) => (
-                <TableRow key={employee.id}>
-                  <TableCell className="font-mono">{employee.cedula}</TableCell>
-                  <TableCell className="font-medium">{employee.nombre}</TableCell>
+              {results.map((emp) => (
+                <TableRow key={emp.id_empleado}>
+                  <TableCell className="font-mono">{emp.cedula}</TableCell>
+                  <TableCell className="font-medium">{emp.nombre}</TableCell>
                   <TableCell>
-                    <Badge variant="outline">{employee.departamento}</Badge>
+                    <Badge variant="outline">
+                      {departamentos.find(d => d.id_departamento === emp.id_departamento)?.nombre || "N/A"}
+                    </Badge>
                   </TableCell>
-                  <TableCell>{employee.puesto}</TableCell>
-                  <TableCell className="font-mono">${employee.salario.toLocaleString()}</TableCell>
                   <TableCell>
-                    <Badge variant="secondary">{employee.transacciones}</Badge>
+                    {puestos.find(p => p.id_puesto === emp.id_puesto)?.nombre || "N/A"}
+                  </TableCell>
+                  <TableCell className="font-mono">${emp.salario_mensual.toLocaleString()}</TableCell>
+                  <TableCell>
+                    <Badge variant={emp.activo ? "default" : "secondary"}>
+                      {emp.activo ? "Activo" : "Inactivo"}
+                    </Badge>
                   </TableCell>
                 </TableRow>
               ))}
+              {results.length === 0 && !loading && (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center text-muted-foreground">
+                    No hay resultados para mostrar. Aplica filtros diferentes o intenta de nuevo.
+                  </TableCell>
+                </TableRow>
+              )}
             </TableBody>
           </Table>
         </CardContent>

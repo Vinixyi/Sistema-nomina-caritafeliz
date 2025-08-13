@@ -77,6 +77,11 @@ export function DepartmentsSection() {
   }
 
   const handleSave = async () => {
+    // Validar que los campos no estén vacíos
+    if (!nombre.trim() || !ubicacionFisica.trim() || !responsableArea.trim()) {
+      alert("Por favor, completa todos los campos")
+      return
+    }
     try {
       if (editId === null) {
         // Crear nuevo departamento
@@ -101,6 +106,7 @@ export function DepartmentsSection() {
       resetForm()
     } catch (error) {
       console.error("Error guardando departamento:", error)
+      alert("Error al guardar departamento. Revisa la consola para más detalles.")
     }
   }
 
@@ -110,6 +116,7 @@ export function DepartmentsSection() {
       setDepartamentos((prev) => prev.filter((d) => d.id_departamento !== id))
     } catch (error) {
       console.error("Error eliminando departamento:", error)
+      alert("Error al eliminar departamento. Revisa la consola para más detalles.")
     }
   }
 
@@ -130,13 +137,21 @@ export function DepartmentsSection() {
           </h1>
           <p className="text-muted-foreground">Administra los departamentos de la organización</p>
         </div>
-        <Dialog open={isDialogOpen} onOpenChange={onDialogClose}>
+
+        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
-            <Button className="bg-green-600 hover:bg-green-700" onClick={() => resetForm()}>
+            <Button
+              className="bg-green-600 hover:bg-green-700"
+              onClick={() => {
+                resetForm()
+                setIsDialogOpen(true)
+              }}
+            >
               <Plus className="w-4 h-4 mr-2" />
               Nuevo Departamento
             </Button>
           </DialogTrigger>
+
           <DialogContent className="max-w-md">
             <DialogHeader>
               <DialogTitle>{editId === null ? "Agregar Nuevo Departamento" : "Editar Departamento"}</DialogTitle>
